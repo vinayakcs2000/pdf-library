@@ -900,10 +900,10 @@ async function initialize() {
     }
 
     try {
-        const response = await fetch("./data/pdfs.json");
+        const response = await fetch("./data/documents.json");
 
         if (!response.ok) {
-            throw new Error("Cannot load PDF configuration.");
+            throw new Error("Cannot load document configuration.");
         }
 
         const documents = await response.json();

@@ -1,224 +1,256 @@
 
-import {
-    THEME_KEY,
-    PROGRESS_KEY,
-    RECENT_KEY
-} from "./config.js";
+const DOCUMENTS_URL = "./data/documents.json";
 
 const pdfGrid = document.getElementById("pdfGrid");
 const searchInput = document.getElementById("searchInput");
 const categoryFilters = document.getElementById("categoryFilters");
 const sortSelect = document.getElementById("sortSelect");
 
+const totalPDFs = document.getElementById("totalPDFs");
+const recentCount = document.getElementById("recentCount");
+const completedCount = document.getElementById("completedCount");
+
 let documents = [];
 let activeCategory = "All";
+let searchTerm = "";
 
-function getStorage(key, fallback = {}) {
+const typeDetails = {
+    pdf: { label: "PDF", icon: "📕" },
+    doc: { label: "Word", icon: "📝" },
+    docx: { label: "Word", icon: "📝" },
+    xls: { label: "Excel", icon: "📊" },
+    xlsx: { label: "Excel", icon: "📊" },
+    ppt: { label: "PowerPoint", icon: "📽️" },
+    pptx: { label: "PowerPoint", icon: "📽️" },
+    txt: { label: "Text", icon: "📄" },
+    csv: { label: "CSV", icon: "📊" },
+    json: { label: "JSON", icon: "📋" },
+    zip: { label: "ZIP", icon: "🗜️" },
+    image: { label: "Image", icon: "🖼️" }
+};
+
+function escapeHTML(value = "") {
+    return String(value).replace(/[&<>"']/g, character => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#039;"
+    })[character]);
+}
+
+function getDocumentType(document) {
+    if (document.type) {
+        return document.type.toLowerCase();
+    }
+
+    const extension = document.file.split(".").pop().toLowerCase();
+    return extension || "file";
+}
+
+function getPreviewUrl(document) {
+    if (getDocumentType(document) === "pdf") {
+        return `reader.html?id=${encodeURIComponent(document.id)}`;
+    }
+
+    return `preview.html?id=${encodeURIComponent(document.id)}`;
+}
+
+function getRecentDocuments() {
     try {
-        return JSON.parse(localStorage.getItem(key)) ?? fallback;
+        return JSON.parse(localStorage.getItem("pdf-library-recent") || "[]");
     } catch {
-        return fallback;
+        return [];
     }
 }
 
-function setTheme() {
-    const savedTheme = localStorage.getItem(THEME_KEY);
-    const theme = savedTheme || "light";
-
-    document.documentElement.dataset.theme = theme;
-
-    const button = document.getElementById("themeToggle");
-    button.textContent = theme === "dark" ? "☀" : "☾";
+function getReadingProgress() {
+    try {
+        return JSON.parse(localStorage.getItem("pdf-library-progress") || "{}");
+    } catch {
+        return {};
+    }
 }
 
-document.getElementById("themeToggle").addEventListener("click", () => {
-    const current = document.documentElement.dataset.theme;
-    const next = current === "dark" ? "light" : "dark";
+function updateStatistics() {
+    const recent = getRecentDocuments();
+    const progress = getReadingProgress();
 
-    localStorage.setItem(THEME_KEY, next);
-    setTheme();
-});
+    if (totalPDFs) {
+        totalPDFs.textContent = documents.length;
+    }
 
-function createCategories() {
+    if (recentCount) {
+        recentCount.textContent = recent.length;
+    }
+
+    if (completedCount) {
+        completedCount.textContent = Object.values(progress)
+            .filter(value => {
+                const percentage =
+                    typeof value === "number"
+                        ? value
+                        : Number(value?.percentage ?? value?.progress ?? 0);
+
+                return percentage >= 95;
+            }).length;
+    }
+}
+
+function renderCategoryFilters() {
+    if (!categoryFilters) return;
+
     const categories = [
         "All",
-        ...new Set(documents.map(doc => doc.category).filter(Boolean))
+        ...new Set(documents.map(document => document.category).filter(Boolean))
     ];
 
-    categoryFilters.innerHTML = "";
+    categoryFilters.innerHTML = categories.map(category => `
+        <button
+            type="button"
+            class="category-filter-btn ${category === activeCategory ? "active" : ""}"
+            data-category="${escapeHTML(category)}"
+        >
+            ${escapeHTML(category)}
+        </button>
+    `).join("");
 
-    categories.forEach(category => {
-        const button = document.createElement("button");
-
-        button.className = "filter-btn";
-        button.textContent = category;
-        button.dataset.category = category;
-
-        if (category === activeCategory) {
-            button.classList.add("active");
-        }
-
+    categoryFilters.querySelectorAll("[data-category]").forEach(button => {
         button.addEventListener("click", () => {
-            activeCategory = category;
-
-            categoryFilters.querySelectorAll("button").forEach(btn => {
-                btn.classList.toggle(
-                    "active",
-                    btn.dataset.category === category
-                );
-            });
-
+            activeCategory = button.dataset.category;
+            renderCategoryFilters();
             renderDocuments();
         });
-
-        categoryFilters.appendChild(button);
     });
 }
 
-function createCard(doc) {
-    const progress = getStorage(PROGRESS_KEY, {});
-    const recent = getStorage(RECENT_KEY, []);
-    const saved = progress[doc.id];
+function createDocumentCard(document) {
+    const type = getDocumentType(document);
+    const details = typeDetails[type] || {
+        label: type.toUpperCase(),
+        icon: "📁"
+    };
 
-    const completed = saved?.totalPages > 0 &&
-        saved.page >= saved.totalPages;
+    const canPreview = document.preview !== false;
+    const canDownload = document.download !== false;
+    const previewUrl = getPreviewUrl(document);
 
-    const percent = saved?.totalPages
-        ? Math.round((saved.page / saved.totalPages) * 100)
-        : 0;
+    const previewButton = canPreview
+        ? `<a class="read-btn" href="${escapeHTML(previewUrl)}">
+                Preview
+           </a>`
+        : "";
 
-    const card = document.createElement("article");
-    card.className = "pdf-card";
+    const downloadButton = canDownload
+        ? `<a class="download-btn"
+              href="${escapeHTML(document.file)}"
+              download>
+                Download
+           </a>`
+        : "";
 
-    const cover = document.createElement("div");
-    cover.className = "pdf-cover";
+    return `
+        <article class="pdf-card document-card">
+            <div class="pdf-cover document-cover">
+                <span class="document-icon">${details.icon}</span>
+                <span class="document-type-badge">${escapeHTML(details.label)}</span>
+            </div>
 
-    const icon = document.createElement("div");
-    icon.className = "pdf-cover-icon";
-    icon.textContent = "PDF";
+            <div class="pdf-card-content">
+                <span class="pdf-category">
+                    ${escapeHTML(document.category || "Uncategorized")}
+                </span>
 
-    const category = document.createElement("span");
-    category.className = "pdf-category";
-    category.textContent = doc.category || "General";
+                <h3>${escapeHTML(document.title)}</h3>
 
-    cover.append(icon, category);
+                <p>${escapeHTML(document.description || "")}</p>
 
-    const content = document.createElement("div");
-    content.className = "pdf-card-content";
+                <div class="pdf-meta">
+                    <span>${escapeHTML(details.label)}</span>
+                </div>
 
-    const title = document.createElement("h3");
-    title.textContent = doc.title;
-
-    const description = document.createElement("p");
-    description.textContent = doc.description || "";
-
-    const meta = document.createElement("div");
-    meta.className = "pdf-meta";
-
-    const status = document.createElement("span");
-    status.textContent = completed
-        ? "Completed"
-        : percent > 0 ? `${percent}% read` : "Not started";
-
-    const readButton = document.createElement("a");
-    readButton.className = "read-btn";
-    readButton.textContent = completed ? "Read again →" : "Open document →";
-    readButton.href = `reader.html?id=${encodeURIComponent(doc.id)}`;
-
-    meta.append(status);
-
-    content.append(title, description, meta, readButton);
-    card.append(cover, content);
-
-    return card;
+                <div class="document-actions">
+                    ${previewButton}
+                    ${downloadButton}
+                </div>
+            </div>
+        </article>
+    `;
 }
 
 function renderDocuments() {
-    const query = searchInput.value.trim().toLowerCase();
+    if (!pdfGrid) return;
 
-    let filtered = documents.filter(doc => {
-        const matchesCategory =
-            activeCategory === "All" ||
-            doc.category === activeCategory;
+    let filteredDocuments = [...documents];
 
-        const matchesSearch = [
-            doc.title,
-            doc.description,
-            doc.category
-        ].join(" ").toLowerCase().includes(query);
+    if (activeCategory !== "All") {
+        filteredDocuments = filteredDocuments.filter(
+            document => document.category === activeCategory
+        );
+    }
 
-        return matchesCategory && matchesSearch;
-    });
+    if (searchTerm) {
+        filteredDocuments = filteredDocuments.filter(document => {
+            const searchableText = [
+                document.title,
+                document.description,
+                document.category,
+                getDocumentType(document)
+            ].join(" ").toLowerCase();
 
-    if (sortSelect.value === "title") {
-        filtered.sort((a, b) => a.title.localeCompare(b.title));
-    } else {
-        const recent = getStorage(RECENT_KEY, []);
-
-        filtered.sort((a, b) => {
-            return recent.indexOf(a.id) - recent.indexOf(b.id);
+            return searchableText.includes(searchTerm);
         });
     }
 
-    pdfGrid.replaceChildren();
+    const sortValue = sortSelect?.value || "default";
 
-    filtered.forEach(doc => {
-        pdfGrid.appendChild(createCard(doc));
-    });
+    if (sortValue === "title") {
+        filteredDocuments.sort((a, b) =>
+            a.title.localeCompare(b.title)
+        );
+    } else if (sortValue === "category") {
+        filteredDocuments.sort((a, b) =>
+            (a.category || "").localeCompare(b.category || "")
+        );
+    }
 
-    document.getElementById("emptyState")
-        .classList.toggle("hidden", filtered.length !== 0);
-
-    document.getElementById("totalPDFs").textContent =
-        documents.length;
+    pdfGrid.innerHTML = filteredDocuments.length
+        ? filteredDocuments.map(createDocumentCard).join("")
+        : `<p class="empty-message">No documents found.</p>`;
 }
 
-function updateStats() {
-    const progress = getStorage(PROGRESS_KEY, {});
-    const recent = getStorage(RECENT_KEY, []);
-
-    const completed = documents.filter(doc => {
-        const item = progress[doc.id];
-        return item?.totalPages > 0 &&
-            item.page >= item.totalPages;
-    }).length;
-
-    document.getElementById("recentCount").textContent =
-        recent.filter(id => documents.some(doc => doc.id === id)).length;
-
-    document.getElementById("completedCount").textContent =
-        completed;
-}
-
-async function initialize() {
-    setTheme();
-
+async function initializeLibrary() {
     try {
-        const response = await fetch("./data/pdfs.json");
+        const response = await fetch(DOCUMENTS_URL);
 
         if (!response.ok) {
-            throw new Error("Unable to load PDF configuration.");
+            throw new Error(`Could not load documents.json (${response.status})`);
         }
 
         documents = await response.json();
 
-        if (!Array.isArray(documents)) {
-            throw new Error("PDF configuration must be an array.");
-        }
-
-        createCategories();
+        updateStatistics();
+        renderCategoryFilters();
         renderDocuments();
-        updateStats();
-
     } catch (error) {
-        console.error(error);
+        console.error("Document library error:", error);
 
-        pdfGrid.textContent =
-            "Unable to load documents. Please check data/pdfs.json.";
+        if (pdfGrid) {
+            pdfGrid.innerHTML = `
+                <p class="empty-message">
+                    Unable to load documents. Please check data/documents.json
+                    and make sure the local server is running.
+                </p>
+            `;
+        }
     }
 }
 
-searchInput.addEventListener("input", renderDocuments);
-sortSelect.addEventListener("change", renderDocuments);
+searchInput?.addEventListener("input", event => {
+    searchTerm = event.target.value.trim().toLowerCase();
+    renderDocuments();
+});
 
-initialize();
+sortSelect?.addEventListener("change", renderDocuments);
+
+initializeLibrary();

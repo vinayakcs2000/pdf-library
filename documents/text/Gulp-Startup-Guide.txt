@@ -1,0 +1,19 @@
+First Time Setup -
+
+1. Add package.json in the theme.
+2. Login to Server using putty and go to current theme path using cd commands.
+
+	Run below command
+	> npm config set prefix ~/.npm-packages
+	> export PATH=$PATH:~/.npm-packages/bin
+	> npm install gulp
+	> npm install
+	> gulp -v
+
+	check if version showing 
+
+3. Add basic file structure as per discussed. 
+
+	> gulp build
+
+	Check errors and fix as per required.
