@@ -51,7 +51,7 @@
         "download": true
     },
     {
-        "id": "live-to-dev-site-setup",
+        "id": "live-to-dev-site-setup1",
         "title": "Live to Dev Site Setup",
         "description": "Guide for setting up a development site from a live site.",
         "category": "Deployment",
@@ -111,7 +111,7 @@
         "download": true
     },
     {
-        "id": "live-to-dev-site-setup-docx",
+        "id": "live-to-dev-site-setup-docx1",
         "title": "Live to Dev Site Setup",
         "description": "Guide for setting up a development site from a live site.",
         "category": "Deployment",
