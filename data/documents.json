@@ -56,7 +56,7 @@
         "description": "Guide for setting up a development site from a live site.",
         "category": "Deployment",
         "type": "pdf",
-        "file": "documents/pdfs/live-to-dev-site-setup.pdf",
+        "file": "documents/pdfs/live-to-dev-site-setup1.pdf",
         "preview": true,
         "download": true
     },
@@ -116,7 +116,7 @@
         "description": "Guide for setting up a development site from a live site.",
         "category": "Deployment",
         "type": "docx",
-        "file": "documents/word/live-to-dev-site-setup.docx",
+        "file": "documents/word/live-to-dev-site-setup1.docx",
         "preview": true,
         "download": true
     }
