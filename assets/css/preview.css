@@ -164,3 +164,87 @@ body {
     line-height: 2;
     overflow-wrap: anywhere;
 }
+
+
+/* =====================================
+   LIGHT / DARK THEME
+===================================== */
+
+body {
+    background: var(--bg);
+    color: var(--text);
+    transition: background 0.2s ease, color 0.2s ease;
+}
+
+.preview-header {
+    background: var(--surface);
+    color: var(--text);
+    border-bottom: 1px solid var(--border);
+}
+
+.preview-header h2 {
+    color: var(--text);
+}
+
+.preview-container {
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: var(--shadow);
+}
+
+.document-content {
+    color: var(--text);
+}
+
+.document-content p,
+.document-content h1,
+.document-content h2,
+.document-content h3,
+.document-content h4,
+.document-content li {
+    color: var(--text);
+}
+
+.document-content table,
+.data-preview-table,
+.excel-table table {
+    border-color: var(--border);
+}
+
+.document-content td,
+.document-content th,
+.data-preview-table td,
+.data-preview-table th,
+.excel-table td,
+.excel-table th {
+    border: 1px solid var(--border);
+    color: var(--text);
+}
+
+.sheet-tabs button {
+    background: var(--surface-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+}
+
+.sheet-tabs button.active {
+    background: var(--primary);
+    color: #fff;
+}
+
+.text-preview,
+.json-preview {
+    color: var(--text);
+}
+
+.zip-file-list {
+    color: var(--text);
+}
+
+.loading-message {
+    color: var(--muted);
+}
+
+.error-message {
+    color: #dc2626;
+}

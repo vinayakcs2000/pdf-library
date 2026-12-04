@@ -7,36 +7,55 @@
 
     <title>Document Preview</title>
 
+    <!-- CSS -->
     <link rel="stylesheet" href="assets/css/style.css">
     <link rel="stylesheet" href="assets/css/preview.css">
 
-        <!-- DOCX -->
+    <!-- Shared Theme -->
+    <script src="assets/js/theme.js"></script>
+
+    <!-- DOCX Library -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.9.0/mammoth.browser.min.js"></script>
 
-    <!-- Excel -->
+    <!-- Excel Library -->
     <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 
-    <!-- ZIP -->
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <!-- ZIP Library -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 </head>
 
 <body>
 
     <header class="preview-header">
+
         <h2 id="documentTitle">Document Preview</h2>
 
         <div class="preview-actions">
+
+            <!-- Theme Button -->
+            <button id="themeToggle" type="button" aria-label="Toggle theme">
+                ☾
+            </button>
+
             <a href="index.html">Back</a>
-            <a id="downloadBtn" href="#" download>Download</a>
+
+            <a id="downloadBtn" href="#" download>
+                Download
+            </a>
+
         </div>
+
     </header>
 
     <main class="preview-container">
+
         <div id="documentContent" class="document-content">
             <p class="loading-message">Loading document...</p>
         </div>
+
     </main>
 
+    <!-- Preview JavaScript -->
     <script src="assets/js/preview.js"></script>
 
 </body>
