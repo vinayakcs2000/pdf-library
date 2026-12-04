@@ -1,0 +1,109 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Your personal PDF learning library">
+    <title>PDF Library</title>
+    <link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body>
+
+<header class="topbar">
+    <a href="index.html" class="brand">
+        <span class="brand-icon">P</span>
+        <span>PDF Library</span>
+    </a>
+
+    <div class="header-actions">
+        <button id="themeToggle" class="icon-btn" aria-label="Toggle theme">☾</button>
+    </div>
+</header>
+
+<main class="container">
+
+    <section class="hero">
+        <div>
+            <span class="eyebrow">YOUR PERSONAL KNOWLEDGE SPACE</span>
+            <h1>Explore your <span>library.</span></h1>
+            <p>All your learning documents in one simple place.</p>
+        </div>
+    </section>
+
+    <section class="stats">
+        <div class="stat-card">
+            <span class="stat-icon">▤</span>
+            <div>
+                <strong id="totalPDFs">0</strong>
+                <small>Total documents</small>
+            </div>
+        </div>
+
+        <div class="stat-card">
+            <span class="stat-icon">◷</span>
+            <div>
+                <strong id="recentCount">0</strong>
+                <small>Recently opened</small>
+            </div>
+        </div>
+
+        <div class="stat-card">
+            <span class="stat-icon">✓</span>
+            <div>
+                <strong id="completedCount">0</strong>
+                <small>Completed reading</small>
+            </div>
+        </div>
+    </section>
+
+    <section class="library-section">
+
+        <div class="section-heading">
+            <div>
+                <h2>Your documents</h2>
+                <p>Browse and continue your learning.</p>
+            </div>
+        </div>
+
+        <div class="search-bar">
+            <span>⌕</span>
+            <input
+                type="search"
+                id="searchInput"
+                placeholder="Search documents by title or category..."
+            >
+        </div>
+
+        <div class="filter-row">
+            <div id="categoryFilters" class="category-filters">
+                <button class="filter-btn active" data-category="All">All</button>
+            </div>
+
+            <select id="sortSelect" class="sort-select">
+                <option value="title">Name (A–Z)</option>
+                <option value="recent">Recently opened</option>
+            </select>
+        </div>
+
+        <div id="pdfGrid" class="pdf-grid">
+            <div class="loading">Loading your documents...</div>
+        </div>
+
+        <div id="emptyState" class="empty-state hidden">
+            <div class="empty-icon">▤</div>
+            <h3>No documents found</h3>
+            <p>Try another search or category.</p>
+        </div>
+
+    </section>
+
+    <footer class="footer">
+        <p>Made for learning. Powered by PDF.js.</p>
+    </footer>
+
+</main>
+
+<script type="module" src="assets/js/app.js"></script>
+</body>
+</html>

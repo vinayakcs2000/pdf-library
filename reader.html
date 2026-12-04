@@ -1,0 +1,101 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PDF Reader</title>
+    <link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body class="reader-body">
+
+<header class="reader-header">
+
+    <a href="index.html" class="back-link">← Library</a>
+
+    <div class="reader-title">
+        <strong id="documentTitle">Loading PDF...</strong>
+        <small id="pageStatus">Preparing document</small>
+    </div>
+
+    <div class="reader-actions">
+        <button id="themeToggle" class="icon-btn" aria-label="Toggle theme">☾</button>
+        <a id="downloadBtn" class="icon-btn" href="#" download aria-label="Download PDF">↓</a>
+    </div>
+
+</header>
+
+<main class="reader-layout">
+
+    <aside class="reader-sidebar">
+        <h3>Document search</h3>
+
+        <div class="reader-search">
+            <input
+                id="pdfSearch"
+                type="search"
+                placeholder="Search inside PDF..."
+            >
+            <button id="searchBtn">Search</button>
+        </div>
+
+        <div id="searchResults" class="search-results">
+            <p class="muted">Search for words or phrases in this document.</p>
+        </div>
+
+        <div class="sidebar-note">
+            <strong>Reading progress</strong>
+            <div class="progress-track">
+                <div id="progressBar" class="progress-fill"></div>
+            </div>
+            <small id="progressText">0% completed</small>
+        </div>
+    </aside>
+
+    <section class="viewer-area">
+
+        <div class="toolbar">
+
+            <div class="toolbar-group">
+                <button id="prevPage" class="tool-btn">←</button>
+                <input id="pageInput" type="number" min="1" value="1">
+                <span id="totalPages">/ 0</span>
+                <button id="nextPage" class="tool-btn">→</button>
+            </div>
+
+            <div class="toolbar-group">
+                <button id="zoomOut" class="tool-btn">−</button>
+                <span id="zoomValue">100%</span>
+                <button id="zoomIn" class="tool-btn">+</button>
+            </div>
+
+            <div class="toolbar-group">
+                <button id="fullscreenBtn" class="tool-btn">⛶</button>
+            </div>
+
+        </div>
+
+        
+        <div id="pdfViewport" class="pdf-viewport">
+
+            <div id="pdfLoading" class="loading">
+                Loading your PDF...
+            </div>
+
+            <!-- Multiple PDF pages will be generated here -->
+            <div id="pdfPagesContainer" class="pdf-pages-container"></div>
+
+        </div>
+
+
+        <div id="readerError" class="reader-error hidden">
+            Unable to load this PDF. Please check the file path.
+        </div>
+
+    </section>
+
+</main>
+
+<script type="module" src="assets/js/reader.js"></script>
+</body>
+</html>

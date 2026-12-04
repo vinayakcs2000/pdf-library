@@ -1,0 +1,38 @@
+
+[
+    {
+        "id": "general-mistakes-while-coding",
+        "title": "General mistakes while coding",
+        "description": "General mistakes while coding and how to avoid them.",
+        "category": "Programming",
+        "file": "pdfs/general-mistakes-while-coding.pdf"
+    },
+    {
+        "id": "Involvement-of-Developer",
+        "title": "Involvement of Developer",
+        "description": "Understanding the role and involvement of developers in the software development process.",
+        "category": "Programming",
+        "file": "pdfs/Involvement-of-Developer.pdf"
+    },
+    {
+        "id": "Solid-Security-Plugin-Settings",
+        "title": "Solid Security Plugin Settings",
+        "description": "Configure and manage Solid Security plugin settings.",
+        "category": "Security",
+        "file": "pdfs/solid-security-plugin-settings.pdf"
+    },
+    {
+        "id": "Steps for uploading process -- DEV - CO - LIVE",
+        "title": "Steps for uploading process -- DEV - CO - LIVE",
+        "description": "Steps for uploading process -- DEV - CO - LIVE",
+        "category": "Deployment",
+        "file": "pdfs/steps-for-uploading-process-DEV-CO-LIVE.pdf"
+    },
+    {
+        "id": "WP-DEV-STARTUP-GUIDE",
+        "title": "WordPress Development Startup Guide",
+        "description": "A guide for getting started with WordPress development.",
+        "category": "Programming",
+        "file": "pdfs/wp-dev-startup-guide.pdf"
+    }
+]
