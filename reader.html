@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -10,7 +9,6 @@
 <body class="reader-body">
 
 <header class="reader-header">
-
     <a href="index.html" class="back-link">← Library</a>
 
     <div class="reader-title">
@@ -22,26 +20,82 @@
         <button id="themeToggle" class="icon-btn" aria-label="Toggle theme">☾</button>
         <a id="downloadBtn" class="icon-btn" href="#" download aria-label="Download PDF">↓</a>
     </div>
-
 </header>
 
 <main class="reader-layout">
 
     <aside class="reader-sidebar">
-        <h3>Document search</h3>
 
-        <div class="reader-search">
-            <input
-                id="pdfSearch"
-                type="search"
-                placeholder="Search inside PDF..."
-            >
-            <button id="searchBtn">Search</button>
-        </div>
+        <nav class="sidebar-tabs" aria-label="Reader tools">
+            <button class="sidebar-tab active" data-tab="searchPanel">⌕ Search</button>
+            <button class="sidebar-tab" data-tab="pagesPanel">▤ Pages</button>
+            <button class="sidebar-tab" data-tab="bookmarksPanel">🔖 Bookmarks</button>
+            <button class="sidebar-tab" data-tab="settingsPanel">⚙ Settings</button>
+        </nav>
 
-        <div id="searchResults" class="search-results">
-            <p class="muted">Search for words or phrases in this document.</p>
-        </div>
+        <!-- Search -->
+        <section class="sidebar-panel active" id="searchPanel">
+            <h3>Search document</h3>
+
+            <div class="reader-search">
+                <input id="pdfSearch" type="search"
+                       placeholder="Search inside PDF...">
+                <button id="searchBtn">Search</button>
+                <button id="clearSearchBtn" class="secondary-btn">Clear search</button>
+            </div>
+
+            <div id="searchResults" class="search-results">
+                <p class="muted">Search for words or phrases in this document.</p>
+            </div>
+        </section>
+
+        <!-- Page thumbnails -->
+        <section class="sidebar-panel" id="pagesPanel">
+            <h3>Page thumbnails</h3>
+            <p class="muted" id="thumbnailStatus">Preparing page previews...</p>
+            <div id="thumbnailList" class="thumbnail-list"></div>
+        </section>
+
+        <!-- Bookmarks -->
+        <section class="sidebar-panel" id="bookmarksPanel">
+            <h3>Bookmarks</h3>
+
+            <button id="addBookmarkBtn" class="primary-btn">
+                + Bookmark current page
+            </button>
+
+            <div id="bookmarkList" class="bookmark-list">
+                <p class="muted">No bookmarks yet.</p>
+            </div>
+        </section>
+
+        <!-- Settings -->
+        <section class="sidebar-panel" id="settingsPanel">
+            <h3>Reading settings</h3>
+
+            <label class="setting-label" for="viewMode">Page layout</label>
+            <select id="viewMode" class="setting-control">
+                <option value="continuous">Continuous pages</option>
+                <option value="single">Single page</option>
+            </select>
+
+            <label class="setting-label" for="fitMode">Page sizing</label>
+            <select id="fitMode" class="setting-control">
+                <option value="width">Fit to width</option>
+                <option value="page">Fit to page</option>
+                <option value="custom">Custom zoom</option>
+            </select>
+
+            <div class="setting-zoom">
+                <button id="settingsZoomOut" class="tool-btn">−</button>
+                <span id="settingsZoomValue">100%</span>
+                <button id="settingsZoomIn" class="tool-btn">+</button>
+            </div>
+
+            <button id="resetSettingsBtn" class="secondary-btn">
+                Reset reading settings
+            </button>
+        </section>
 
         <div class="sidebar-note">
             <strong>Reading progress</strong>
@@ -50,6 +104,7 @@
             </div>
             <small id="progressText">0% completed</small>
         </div>
+
     </aside>
 
     <section class="viewer-area">
@@ -57,36 +112,28 @@
         <div class="toolbar">
 
             <div class="toolbar-group">
-                <button id="prevPage" class="tool-btn">←</button>
+                <button id="prevPage" class="tool-btn" aria-label="Previous page">←</button>
                 <input id="pageInput" type="number" min="1" value="1">
                 <span id="totalPages">/ 0</span>
-                <button id="nextPage" class="tool-btn">→</button>
+                <button id="nextPage" class="tool-btn" aria-label="Next page">→</button>
             </div>
 
             <div class="toolbar-group">
-                <button id="zoomOut" class="tool-btn">−</button>
+                <button id="zoomOut" class="tool-btn" aria-label="Zoom out">−</button>
                 <span id="zoomValue">100%</span>
-                <button id="zoomIn" class="tool-btn">+</button>
+                <button id="zoomIn" class="tool-btn" aria-label="Zoom in">+</button>
             </div>
 
             <div class="toolbar-group">
-                <button id="fullscreenBtn" class="tool-btn">⛶</button>
+                <button id="fullscreenBtn" class="tool-btn" aria-label="Fullscreen">⛶</button>
             </div>
 
         </div>
 
-        
         <div id="pdfViewport" class="pdf-viewport">
-
-            <div id="pdfLoading" class="loading">
-                Loading your PDF...
-            </div>
-
-            <!-- Multiple PDF pages will be generated here -->
+            <div id="pdfLoading" class="loading">Loading your PDF...</div>
             <div id="pdfPagesContainer" class="pdf-pages-container"></div>
-
         </div>
-
 
         <div id="readerError" class="reader-error hidden">
             Unable to load this PDF. Please check the file path.

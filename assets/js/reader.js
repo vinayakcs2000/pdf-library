@@ -1,4 +1,3 @@
-
 import {
     PDFJS_URL,
     PDFJS_WORKER_URL,
@@ -8,43 +7,51 @@ import {
 } from "./config.js";
 
 const pdfjsLib = await import(PDFJS_URL);
-
 pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER_URL;
 
 const params = new URLSearchParams(location.search);
 const documentId = params.get("id");
 
+const $ = id => document.getElementById(id);
+
 const elements = {
-    title: document.getElementById("documentTitle"),
-    status: document.getElementById("pageStatus"),
-    viewport: document.getElementById("pdfViewport"),
-    pages: document.getElementById("pdfPagesContainer"),
-    loading: document.getElementById("pdfLoading"),
-    error: document.getElementById("readerError"),
-    pageInput: document.getElementById("pageInput"),
-    totalPages: document.getElementById("totalPages"),
-    zoomValue: document.getElementById("zoomValue"),
-    progressBar: document.getElementById("progressBar"),
-    progressText: document.getElementById("progressText"),
-    searchInput: document.getElementById("pdfSearch"),
-    searchResults: document.getElementById("searchResults"),
-    download: document.getElementById("downloadBtn")
+    title: $("documentTitle"),
+    status: $("pageStatus"),
+    viewport: $("pdfViewport"),
+    pages: $("pdfPagesContainer"),
+    loading: $("pdfLoading"),
+    error: $("readerError"),
+    pageInput: $("pageInput"),
+    totalPages: $("totalPages"),
+    zoomValue: $("zoomValue"),
+    progressBar: $("progressBar"),
+    progressText: $("progressText"),
+    searchInput: $("pdfSearch"),
+    searchResults: $("searchResults"),
+    download: $("downloadBtn"),
+    thumbnailList: $("thumbnailList"),
+    thumbnailStatus: $("thumbnailStatus"),
+    bookmarkList: $("bookmarkList"),
+    viewMode: $("viewMode"),
+    fitMode: $("fitMode")
 };
 
 let pdf = null;
 let currentPage = 1;
 let zoom = 1;
+let fitMode = "width";
+let viewMode = "continuous";
 
 let pageElements = new Map();
 let searchIndex = [];
-
 let pageObserver = null;
 let resizeTimer = null;
 let rendering = false;
+let currentQuery = "";
 
-// ==============================
-// STORAGE
-// ==============================
+/* =========================================
+   STORAGE
+========================================= */
 
 function readStorage(key, fallback) {
     try {
@@ -58,20 +65,22 @@ function saveStorage(key, value) {
     localStorage.setItem(key, JSON.stringify(value));
 }
 
-// ==============================
-// THEME
-// ==============================
+function documentStorageKey(type) {
+    return `pdf-library-${type}-${documentId}`;
+}
+
+/* =========================================
+   THEME
+========================================= */
 
 function setTheme() {
     const theme = localStorage.getItem(THEME_KEY) || "light";
 
     document.documentElement.dataset.theme = theme;
-
-    document.getElementById("themeToggle").textContent =
-        theme === "dark" ? "☀" : "☾";
+    $("themeToggle").textContent = theme === "dark" ? "☀" : "☾";
 }
 
-document.getElementById("themeToggle").addEventListener("click", () => {
+$("themeToggle").addEventListener("click", () => {
     const current = document.documentElement.dataset.theme;
 
     localStorage.setItem(
@@ -82,9 +91,28 @@ document.getElementById("themeToggle").addEventListener("click", () => {
     setTheme();
 });
 
-// ==============================
-// RECENT DOCUMENTS
-// ==============================
+/* =========================================
+   SIDEBAR TABS
+========================================= */
+
+document.querySelectorAll(".sidebar-tab").forEach(button => {
+    button.addEventListener("click", () => {
+        document.querySelectorAll(".sidebar-tab").forEach(tab => {
+            tab.classList.remove("active");
+        });
+
+        document.querySelectorAll(".sidebar-panel").forEach(panel => {
+            panel.classList.remove("active");
+        });
+
+        button.classList.add("active");
+        $(button.dataset.tab).classList.add("active");
+    });
+});
+
+/* =========================================
+   RECENT DOCUMENTS
+========================================= */
 
 function rememberRecent(id) {
     let recent = readStorage(RECENT_KEY, []);
@@ -97,9 +125,9 @@ function rememberRecent(id) {
     saveStorage(RECENT_KEY, recent);
 }
 
-// ==============================
-// READING PROGRESS
-// ==============================
+/* =========================================
+   READING PROGRESS
+========================================= */
 
 function saveProgress() {
     if (!pdf) return;
@@ -113,33 +141,97 @@ function saveProgress() {
     };
 
     saveStorage(PROGRESS_KEY, progress);
-
     updateProgress();
 }
 
 function updateProgress() {
+    if (!pdf) return;
+
     const percent = Math.round(
         (currentPage / pdf.numPages) * 100
     );
 
     elements.progressBar.style.width = `${percent}%`;
-
-    elements.progressText.textContent =
-        `${percent}% completed`;
-
-    elements.status.textContent =
-        `Page ${currentPage} of ${pdf.numPages}`;
-
+    elements.progressText.textContent = `${percent}% completed`;
+    elements.status.textContent = `Page ${currentPage} of ${pdf.numPages}`;
     elements.pageInput.value = currentPage;
+
+    updateActiveThumbnail();
 }
 
-// ==============================
-// CREATE PAGE ELEMENT
-// ==============================
+/* =========================================
+   READING SETTINGS
+========================================= */
+
+function loadSettings() {
+    const settings = readStorage(
+        documentStorageKey("settings"),
+        {
+            zoom: 1,
+            fitMode: "width",
+            viewMode: "continuous"
+        }
+    );
+
+    zoom = Math.max(0.5, Math.min(Number(settings.zoom) || 1, 3));
+    fitMode = settings.fitMode || "width";
+    viewMode = settings.viewMode || "continuous";
+
+    elements.fitMode.value = fitMode;
+    elements.viewMode.value = viewMode;
+
+    updateZoomLabels();
+}
+
+function saveSettings() {
+    saveStorage(documentStorageKey("settings"), {
+        zoom,
+        fitMode,
+        viewMode
+    });
+}
+
+function updateZoomLabels() {
+    const percent = `${Math.round(zoom * 100)}%`;
+
+    elements.zoomValue.textContent = percent;
+    $("settingsZoomValue").textContent = percent;
+}
+
+function getPageScale(baseViewport) {
+    const availableWidth = Math.max(
+        200,
+        elements.viewport.clientWidth - 50
+    );
+
+    const availableHeight = Math.max(
+        200,
+        elements.viewport.clientHeight - 50
+    );
+
+    if (fitMode === "width") {
+        return availableWidth / baseViewport.width;
+    }
+
+    if (fitMode === "page") {
+        return Math.min(
+            availableWidth / baseViewport.width,
+            availableHeight / baseViewport.height
+        );
+    }
+
+    return Math.min(
+        availableWidth / baseViewport.width,
+        1.5
+    ) * zoom;
+}
+
+/* =========================================
+   CREATE PAGE ELEMENTS
+========================================= */
 
 function createPageElement(pageNumber) {
     const wrapper = document.createElement("div");
-
     wrapper.className = "pdf-page";
     wrapper.dataset.page = pageNumber;
 
@@ -150,26 +242,95 @@ function createPageElement(pageNumber) {
     textLayer.className = "textLayer";
 
     wrapper.append(canvas, textLayer);
-
     elements.pages.appendChild(wrapper);
 
-    pageElements.set(pageNumber, {
+    const pageData = {
         wrapper,
         canvas,
         textLayer,
         rendered: false
-    });
+    };
 
-    return pageElements.get(pageNumber);
+    pageElements.set(pageNumber, pageData);
+
+    return pageData;
 }
 
-// ==============================
-// RENDER ONE PAGE
-// ==============================
+/* =========================================
+   SEARCH HIGHLIGHTING
+========================================= */
+
+function clearSearchHighlights() {
+    currentQuery = "";
+
+    if (window.CSS?.highlights) {
+        CSS.highlights.delete("pdf-search-highlight");
+    }
+
+    document.querySelectorAll(".pdf-search-fallback").forEach(node => {
+        node.classList.remove("pdf-search-fallback");
+    });
+}
+
+function applySearchHighlights(query) {
+    clearSearchHighlights();
+
+    if (!query) return;
+
+    currentQuery = query;
+
+    const ranges = [];
+    const fallbackNodes = [];
+
+    pageElements.forEach(pageData => {
+        const walker = document.createTreeWalker(
+            pageData.textLayer,
+            NodeFilter.SHOW_TEXT
+        );
+
+        let node;
+
+        while ((node = walker.nextNode())) {
+            const text = node.textContent || "";
+            const lowerText = text.toLowerCase();
+            let position = 0;
+
+            while (
+                (position = lowerText.indexOf(query, position)) !== -1
+            ) {
+                const range = document.createRange();
+
+                range.setStart(node, position);
+                range.setEnd(node, position + query.length);
+
+                ranges.push(range);
+                position += query.length;
+            }
+
+            if (lowerText.includes(query)) {
+                fallbackNodes.push(node.parentElement);
+            }
+        }
+    });
+
+    if (window.CSS?.highlights && window.Highlight) {
+        CSS.highlights.set(
+            "pdf-search-highlight",
+            new Highlight(...ranges)
+        );
+    } else {
+        fallbackNodes.forEach(node => {
+            node?.classList.add("pdf-search-fallback");
+        });
+    }
+}
+
+/* =========================================
+   RENDER ONE PDF PAGE
+========================================= */
 
 async function renderPage(pageNumber) {
     const page = await pdf.getPage(pageNumber);
-
     const pageData = pageElements.get(pageNumber);
 
     if (!pageData) return;
@@ -177,19 +338,7 @@ async function renderPage(pageNumber) {
     const { wrapper, canvas, textLayer } = pageData;
 
     const baseViewport = page.getViewport({ scale: 1 });
-
-    const availableWidth = Math.max(
-        200,
-        elements.viewport.clientWidth - 50
-    );
-
-    const fitScale = Math.min(
-        availableWidth / baseViewport.width,
-        1.5
-    );
-
-    const scale = fitScale * zoom;
-
+    const scale = getPageScale(baseViewport);
     const viewport = page.getViewport({ scale });
 
     const outputScale = Math.min(
@@ -197,64 +346,52 @@ async function renderPage(pageNumber) {
         2
     );
 
-    // Set page dimensions
-
     wrapper.style.width = `${viewport.width}px`;
     wrapper.style.height = `${viewport.height}px`;
 
-    // Render canvas
-
-    canvas.width = Math.floor(
-        viewport.width * outputScale
-    );
-
-    canvas.height = Math.floor(
-        viewport.height * outputScale
-    );
-
+    canvas.width = Math.floor(viewport.width * outputScale);
+    canvas.height = Math.floor(viewport.height * outputScale);
     canvas.style.width = `${viewport.width}px`;
     canvas.style.height = `${viewport.height}px`;
 
-    const ctx = canvas.getContext("2d");
+    const context = canvas.getContext("2d");
 
     await page.render({
-        canvasContext: ctx,
+        canvasContext: context,
         viewport,
         transform: outputScale !== 1
             ? [
-                outputScale,
-                0,
-                0,
-                outputScale,
-                0,
-                0
+                outputScale, 0,
+                0, outputScale,
+                0, 0
             ]
             : null
     }).promise;
 
-    // Render selectable text layer
-
     textLayer.replaceChildren();
-
     textLayer.style.width = `${viewport.width}px`;
     textLayer.style.height = `${viewport.height}px`;
 
     const textContent = await page.getTextContent();
 
-    const textLayerTask = new pdfjsLib.TextLayer({
+    const task = new pdfjsLib.TextLayer({
         textContentSource: textContent,
         container: textLayer,
         viewport
     });
 
-    await textLayerTask.render();
+    await task.render();
 
     pageData.rendered = true;
+
+    if (currentQuery) {
+        applySearchHighlights(currentQuery);
+    }
 }
 
-// ==============================
-// RENDER ALL PAGES
-// ==============================
+/* =========================================
+   RENDER ALL PAGES
+========================================= */
 
 async function renderAllPages() {
     if (!pdf || rendering) return;
@@ -265,27 +402,20 @@ async function renderAllPages() {
         elements.pages.replaceChildren();
         pageElements.clear();
 
-        // Create page containers first
-
-        for (
-            let pageNumber = 1;
-            pageNumber <= pdf.numPages;
-            pageNumber++
-        ) {
-            createPageElement(pageNumber);
+        if (pageObserver) {
+            pageObserver.disconnect();
         }
 
-        // Render pages one by one
+        for (let number = 1; number <= pdf.numPages; number++) {
+            createPageElement(number);
+        }
 
-        for (
-            let pageNumber = 1;
-            pageNumber <= pdf.numPages;
-            pageNumber++
-        ) {
-            await renderPage(pageNumber);
+        for (let number = 1; number <= pdf.numPages; number++) {
+            await renderPage(number);
         }
 
         observePages();
+        applyViewMode();
 
     } catch (error) {
         console.error("Page rendering failed:", error);
@@ -299,9 +429,18 @@ async function renderAllPages() {
     }
 }
 
-// ==============================
-// OBSERVE VISIBLE PAGES
-// ==============================
+/* =========================================
+   PAGE VIEW MODE
+========================================= */
+
+function applyViewMode() {
+    pageElements.forEach((data, pageNumber) => {
+        data.wrapper.classList.toggle(
+            "hidden-page",
+            viewMode === "single" && pageNumber !== currentPage
+        );
+    });
+}
 
 function observePages() {
     if (pageObserver) {
@@ -309,33 +448,38 @@ function observePages() {
     }
 
     pageObserver = new IntersectionObserver(entries => {
-        const visiblePages = entries
+        const visible = entries
             .filter(entry => entry.isIntersecting)
-            .sort((a, b) =>
-                b.intersectionRatio - a.intersectionRatio
-            );
+            .sort((a, b) => b.intersectionRatio - a.intersectionRatio);
 
-        if (visiblePages.length > 0) {
-            currentPage = Number(
-                visiblePages[0].target.dataset.page
-            );
+        if (!visible.length) return;
+
+        const pageNumber = Number(
+            visible[0].target.dataset.page
+        );
+
+        if (pageNumber !== currentPage) {
+            currentPage = pageNumber;
+
+            if (viewMode === "single") {
+                applyViewMode();
+            }
 
             saveProgress();
         }
-
     }, {
         root: elements.viewport,
         threshold: [0.25, 0.5, 0.75]
     });
 
-    document.querySelectorAll(".pdf-page").forEach(page => {
-        pageObserver.observe(page);
+    pageElements.forEach(data => {
+        pageObserver.observe(data.wrapper);
     });
 }
 
-// ==============================
-// PAGE NAVIGATION
-// ==============================
+/* =========================================
+   PAGE NAVIGATION
+========================================= */
 
 function goToPage(number) {
     if (!pdf) return;
@@ -349,20 +493,23 @@ function goToPage(number) {
 
     if (!page) return;
 
+    currentPage = pageNumber;
+
+    applyViewMode();
+
     page.wrapper.scrollIntoView({
         behavior: "smooth",
         block: "start"
     });
 
-    currentPage = pageNumber;
     saveProgress();
 }
 
-document.getElementById("prevPage").addEventListener("click", () => {
+$("prevPage").addEventListener("click", () => {
     goToPage(currentPage - 1);
 });
 
-document.getElementById("nextPage").addEventListener("click", () => {
+$("nextPage").addEventListener("click", () => {
     goToPage(currentPage + 1);
 });
 
@@ -370,39 +517,76 @@ elements.pageInput.addEventListener("change", () => {
     goToPage(elements.pageInput.value);
 });
 
-// ==============================
-// ZOOM
-// ==============================
+/* =========================================
+   ZOOM AND FIT SETTINGS
+========================================= */
 
-async function changeZoom(value) {
-    zoom = Math.max(0.5, Math.min(zoom + value, 3));
-
-    elements.zoomValue.textContent =
-        `${Math.round(zoom * 100)}%`;
+async function rerenderAtCurrentPage() {
+    const targetPage = currentPage;
 
     await renderAllPages();
 
-    const page = pageElements.get(currentPage);
+    const page = pageElements.get(targetPage);
 
     page?.wrapper.scrollIntoView({
-        behavior: "instant",
+        behavior: "auto",
         block: "start"
     });
+
+    updateZoomLabels();
 }
 
-document.getElementById("zoomIn").addEventListener("click", () => {
-    changeZoom(0.15);
+async function changeZoom(amount) {
+    zoom = Math.max(0.5, Math.min(zoom + amount, 3));
+
+    fitMode = "custom";
+    elements.fitMode.value = "custom";
+
+    saveSettings();
+    updateZoomLabels();
+
+    await rerenderAtCurrentPage();
+}
+
+$("zoomIn").addEventListener("click", () => changeZoom(0.15));
+$("zoomOut").addEventListener("click", () => changeZoom(-0.15));
+
+$("settingsZoomIn").addEventListener("click", () => changeZoom(0.15));
+$("settingsZoomOut").addEventListener("click", () => changeZoom(-0.15));
+
+elements.fitMode.addEventListener("change", async () => {
+    fitMode = elements.fitMode.value;
+    saveSettings();
+    await rerenderAtCurrentPage();
 });
 
-document.getElementById("zoomOut").addEventListener("click", () => {
-    changeZoom(-0.15);
+elements.viewMode.addEventListener("change", () => {
+    viewMode = elements.viewMode.value;
+
+    saveSettings();
+    applyViewMode();
+    goToPage(currentPage);
 });
 
-// ==============================
-// FULL SCREEN
-// ==============================
+$("resetSettingsBtn").addEventListener("click", async () => {
+    zoom = 1;
+    fitMode = "width";
+    viewMode = "continuous";
 
-document.getElementById("fullscreenBtn").addEventListener("click", () => {
+    elements.fitMode.value = fitMode;
+    elements.viewMode.value = viewMode;
+
+    saveSettings();
+    updateZoomLabels();
+
+    await rerenderAtCurrentPage();
+});
+
+/* =========================================
+   FULLSCREEN
+========================================= */
+
+$("fullscreenBtn").addEventListener("click", () => {
     const viewer = document.querySelector(".viewer-area");
 
     if (!document.fullscreenElement) {
@@ -412,23 +596,17 @@ document.getElementById("fullscreenBtn").addEventListener("click", () => {
     }
 });
 
-// ==============================
-// SEARCH INDEX
-// ==============================
+/* =========================================
+   BUILD SEARCH INDEX
+========================================= */
 
 async function buildSearchIndex() {
-    elements.searchResults.textContent =
-        "Preparing PDF search...";
+    elements.searchResults.textContent = "Preparing PDF search...";
 
     searchIndex = [];
 
-    for (
-        let pageNumber = 1;
-        pageNumber <= pdf.numPages;
-        pageNumber++
-    ) {
-        const page = await pdf.getPage(pageNumber);
-
+    for (let number = 1; number <= pdf.numPages; number++) {
+        const page = await pdf.getPage(number);
         const content = await page.getTextContent();
 
         const text = content.items
@@ -436,7 +614,7 @@ async function buildSearchIndex() {
             .join(" ");
 
         searchIndex.push({
-            page: pageNumber,
+            page: number,
             text
         });
     }
@@ -445,20 +623,23 @@ async function buildSearchIndex() {
         "Search is ready. Enter a word or phrase.";
 }
 
-// ==============================
-// SEARCH PDF
-// ==============================
+/* =========================================
+   SEARCH PDF
+========================================= */
 
 function searchPDF() {
-    const query = elements.searchInput.value
-        .trim()
-        .toLowerCase();
+    const query = elements.searchInput.value.trim().toLowerCase();
 
     elements.searchResults.replaceChildren();
+    clearSearchHighlights();
 
     if (!query) {
-        elements.searchResults.textContent =
-            "Enter a word or phrase.";
+        elements.searchResults.textContent = "Enter a word or phrase.";
+        return;
+    }
+
+    if (!searchIndex.length) {
+        elements.searchResults.textContent = "Search is still preparing.";
         return;
     }
 
@@ -466,14 +647,12 @@ function searchPDF() {
 
     searchIndex.forEach(item => {
         const lowerText = item.text.toLowerCase();
-
         let position = 0;
 
         while (
             (position = lowerText.indexOf(query, position)) !== -1
         ) {
             const start = Math.max(0, position - 55);
-
             const end = Math.min(
                 item.text.length,
                 position + query.length + 75
@@ -490,56 +669,211 @@ function searchPDF() {
         }
     });
 
-    if (matches.length === 0) {
-        elements.searchResults.textContent =
-            "No matches found.";
+    if (!matches.length) {
+        elements.searchResults.textContent = "No matches found.";
         return;
     }
 
     const heading = document.createElement("p");
-
     heading.className = "muted";
-
-    heading.textContent =
-        `${matches.length} matching result(s)`;
+    heading.textContent = `${matches.length} matching result(s)`;
 
     elements.searchResults.appendChild(heading);
 
     matches.forEach(match => {
         const button = document.createElement("button");
-
         button.className = "search-result";
 
         const pageLabel = document.createElement("strong");
-
-        pageLabel.textContent =
-            `Page ${match.page}`;
+        pageLabel.textContent = `Page ${match.page}`;
 
         const snippet = document.createElement("span");
-
         snippet.textContent = match.snippet;
 
         button.append(pageLabel, snippet);
 
         button.addEventListener("click", () => {
             goToPage(match.page);
+            applySearchHighlights(query);
         });
 
         elements.searchResults.appendChild(button);
     });
+
+    applySearchHighlights(query);
 }
 
-document.getElementById("searchBtn").addEventListener("click", searchPDF);
+$("searchBtn").addEventListener("click", searchPDF);
 
 elements.searchInput.addEventListener("keydown", event => {
-    if (event.key === "Enter") {
-        searchPDF();
-    }
+    if (event.key === "Enter") searchPDF();
 });
 
-// ==============================
-// RESIZE
-// ==============================
+$("clearSearchBtn").addEventListener("click", () => {
+    elements.searchInput.value = "";
+    elements.searchResults.textContent =
+        "Search for words or phrases in this document.";
+
+    clearSearchHighlights();
+});
+
+/* =========================================
+   PAGE THUMBNAILS
+========================================= */
+
+async function buildThumbnails() {
+    elements.thumbnailStatus.textContent =
+        `Creating ${pdf.numPages} page previews...`;
+
+    elements.thumbnailList.replaceChildren();
+
+    for (let number = 1; number <= pdf.numPages; number++) {
+        const button = document.createElement("button");
+        button.className = "thumbnail-item";
+        button.dataset.page = number;
+
+        const canvas = document.createElement("canvas");
+        const label = document.createElement("span");
+
+        label.textContent = `Page ${number}`;
+
+        button.append(canvas, label);
+        elements.thumbnailList.appendChild(button);
+
+        button.addEventListener("click", () => {
+            goToPage(number);
+        });
+
+        try {
+            const page = await pdf.getPage(number);
+            const viewport = page.getViewport({ scale: 0.2 });
+
+            canvas.width = Math.ceil(viewport.width);
+            canvas.height = Math.ceil(viewport.height);
+
+            await page.render({
+                canvasContext: canvas.getContext("2d"),
+                viewport
+            }).promise;
+
+        } catch (error) {
+            console.warn(`Thumbnail ${number} failed:`, error);
+        }
+    }
+
+    elements.thumbnailStatus.textContent =
+        `${pdf.numPages} pages`;
+    updateActiveThumbnail();
+}
+
+function updateActiveThumbnail() {
+    document.querySelectorAll(".thumbnail-item").forEach(item => {
+        const active = Number(item.dataset.page) === currentPage;
+
+        item.classList.toggle("active", active);
+
+        if (active) {
+            item.scrollIntoView({
+                block: "nearest",
+                behavior: "auto"
+            });
+        }
+    });
+}
+
+/* =========================================
+   BOOKMARKS
+========================================= */
+
+function getBookmarks() {
+    return readStorage(documentStorageKey("bookmarks"), []);
+}
+
+function saveBookmarks(bookmarks) {
+    saveStorage(documentStorageKey("bookmarks"), bookmarks);
+}
+
+function renderBookmarks() {
+    const bookmarks = getBookmarks();
+
+    elements.bookmarkList.replaceChildren();
+
+    if (!bookmarks.length) {
+        const message = document.createElement("p");
+        message.className = "muted";
+        message.textContent = "No bookmarks yet.";
+        elements.bookmarkList.appendChild(message);
+        return;
+    }
+
+    bookmarks.forEach(bookmark => {
+        const item = document.createElement("div");
+        item.className = "bookmark-item";
+
+        const openButton = document.createElement("button");
+        openButton.className = "bookmark-open";
+
+        const title = document.createElement("strong");
+        title.textContent = bookmark.name;
+
+        const page = document.createElement("small");
+        page.textContent = `Page ${bookmark.page}`;
+
+        openButton.append(title, page);
+        openButton.addEventListener("click", () => {
+            goToPage(bookmark.page);
+        });
+
+        const deleteButton = document.createElement("button");
+        deleteButton.className = "bookmark-delete";
+        deleteButton.textContent = "×";
+        deleteButton.setAttribute("aria-label", "Delete bookmark");
+
+        deleteButton.addEventListener("click", () => {
+            const updated = getBookmarks().filter(
+                item => item.id !== bookmark.id
+            );
+
+            saveBookmarks(updated);
+            renderBookmarks();
+        });
+
+        item.append(openButton, deleteButton);
+        elements.bookmarkList.appendChild(item);
+    });
+}
+
+$("addBookmarkBtn").addEventListener("click", () => {
+    if (!pdf) return;
+
+    const name = prompt(
+        `Name this bookmark for page ${currentPage}:`,
+        `Page ${currentPage}`
+    );
+
+    if (name === null) return;
+
+    if (!name.trim()) {
+        alert("Please enter a bookmark name.");
+        return;
+    }
+
+    const bookmarks = getBookmarks();
+
+    bookmarks.push({
+        id: `${Date.now()}-${Math.random().toString(16).slice(2)}`,
+        name: name.trim(),
+        page: currentPage,
+        createdAt: new Date().toISOString()
+    });
+
+    saveBookmarks(bookmarks);
+    renderBookmarks();
+});
+
+/* =========================================
+   RESIZE
+========================================= */
 
 window.addEventListener("resize", () => {
     clearTimeout(resizeTimer);
@@ -547,21 +881,13 @@ window.addEventListener("resize", () => {
     resizeTimer = setTimeout(async () => {
         if (!pdf) return;
 
-        await renderAllPages();
-
-        const page = pageElements.get(currentPage);
-
-        page?.wrapper.scrollIntoView({
-            behavior: "instant",
-            block: "start"
-        });
-
-    }, 300);
+        await rerenderAtCurrentPage();
+    }, 350);
 });
 
-// ==============================
-// INITIALIZATION
-// ==============================
+/* =========================================
+   INITIALIZATION
+========================================= */
 
 async function initialize() {
     setTheme();
@@ -569,8 +895,7 @@ async function initialize() {
     if (!documentId) {
         elements.loading.classList.add("hidden");
         elements.error.classList.remove("hidden");
-        elements.error.textContent =
-            "No PDF document was selected.";
+        elements.error.textContent = "No PDF document was selected.";
         return;
     }
 
@@ -583,22 +908,18 @@ async function initialize() {
 
         const documents = await response.json();
 
-        const doc = documents.find(
-            item => item.id === documentId
-        );
+        const doc = documents.find(item => item.id === documentId);
 
         if (!doc) {
             throw new Error("PDF document not found.");
         }
 
         elements.title.textContent = doc.title;
-
         elements.download.href = doc.file;
-
-        elements.download.download =
-            doc.file.split("/").pop();
+        elements.download.download = doc.file.split("/").pop();
 
         rememberRecent(doc.id);
+        loadSettings();
 
         const loadingTask = pdfjsLib.getDocument({
             url: doc.file
@@ -606,9 +927,7 @@ async function initialize() {
 
         pdf = await loadingTask.promise;
 
-        elements.totalPages.textContent =
-            `/ ${pdf.numPages}`;
-
+        elements.totalPages.textContent = `/ ${pdf.numPages}`;
         elements.pageInput.max = pdf.numPages;
 
         elements.loading.textContent =
@@ -616,28 +935,32 @@ async function initialize() {
 
         const saved = readStorage(PROGRESS_KEY, {})[doc.id];
 
-        const savedPage =
-            saved?.totalPages === pdf.numPages
-                ? Math.max(1, Math.min(saved.page, pdf.numPages))
-                : 1;
+        const savedPage = saved?.totalPages === pdf.numPages
+            ? Math.max(1, Math.min(Number(saved.page) || 1, pdf.numPages))
+            : 1;
 
-        // Render every page
+        currentPage = savedPage;
 
         await renderAllPages();
 
         elements.loading.classList.add("hidden");
 
-        // Restore previous reading position
-
         goToPage(savedPage);
 
-        // Build text search index
+        renderBookmarks();
 
+        // These are separate tasks so the reader can open
+        // before the search index and thumbnails finish.
         buildSearchIndex().catch(error => {
-            console.error(error);
-
+            console.error("Search index failed:", error);
             elements.searchResults.textContent =
                 "Unable to prepare PDF search.";
+        });
+
+        buildThumbnails().catch(error => {
+            console.error("Thumbnail creation failed:", error);
+            elements.thumbnailStatus.textContent =
+                "Unable to create page previews.";
         });
 
     } catch (error) {
@@ -645,7 +968,6 @@ async function initialize() {
 
         elements.loading.classList.add("hidden");
         elements.error.classList.remove("hidden");
-
         elements.error.textContent =
             `Unable to open PDF: ${error.message}`;
     }
