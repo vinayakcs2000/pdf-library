@@ -39,7 +39,7 @@ const elements = {
 let pdf = null;
 let currentPage = 1;
 let zoom = 1;
-let fitMode = "width";
+let fitMode = "page";
 let viewMode = "continuous";
 
 let pageElements = new Map();

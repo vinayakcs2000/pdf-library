@@ -19,7 +19,7 @@
         "title": "Solid Security Plugin Settings",
         "description": "Configure and manage Solid Security plugin settings.",
         "category": "Security",
-        "file": "pdfs/solid-security-plugin-settings.pdf"
+        "file": "pdfs/Solid-Security-Plugin-Settings.pdf"
     },
     {
         "id": "Steps for uploading process -- DEV - CO - LIVE",
@@ -34,5 +34,12 @@
         "description": "A guide for getting started with WordPress development.",
         "category": "Programming",
         "file": "pdfs/wp-dev-startup-guide.pdf"
+    },
+    {
+        "id": "live-to-dev-site-setup",
+        "title": "Live to Dev Site Setup",
+        "description": "Guide for setting up a development site from a live site.",
+        "category": "Deployment",
+        "file": "pdfs/live-to-dev-site-setup.pdf"
     }
 ]
