@@ -101,6 +101,16 @@
         "download": true
     },
     {
+        "id": "gravityforms-zip",
+        "title": "Gravity Forms Plugin",
+        "description": "Download Gravity Forms plugin resources.",
+        "category": "WordPress",
+        "type": "zip",
+        "file": "documents/archives/gravityforms.zip",
+        "preview": false,
+        "download": true
+    },
+    {
         "id": "gulp-startup-guide",
         "title": "Gulp Startup Guide",
         "description": "A guide for getting started with Gulp task automation.",
