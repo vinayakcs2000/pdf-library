@@ -142,12 +142,16 @@ function createDocumentCard(document) {
         : "";
 
     const downloadButton = canDownload
-        ? `<a class="download-btn"
-              href="${escapeHTML(document.file)}"
-              download>
-                Download
-           </a>`
-        : "";
+    ? `<a
+        href="${escapeHTML(document.file)}"
+        class="download-btn"
+        data-document-download
+        data-document-id="${escapeHTML(document.id)}"
+        download
+        >
+        Download
+    </a>`
+    : "";
 
     return `
         <article class="pdf-card document-card">

@@ -369,15 +369,21 @@ async function renderPage(pageNumber) {
     }).promise;
 
     textLayer.replaceChildren();
+
     textLayer.style.width = `${viewport.width}px`;
     textLayer.style.height = `${viewport.height}px`;
+
+    wrapper.style.setProperty(
+        "--total-scale-factor",
+        String(viewport.scale)
+    );
 
     const textContent = await page.getTextContent();
 
     const task = new pdfjsLib.TextLayer({
         textContentSource: textContent,
         container: textLayer,
-        viewport
+        viewport: viewport
     });
 
     await task.render();
@@ -908,16 +914,36 @@ async function initialize() {
 
         const documents = await response.json();
 
+        // Find the selected document
         const doc = documents.find(item => item.id === documentId);
 
         if (!doc) {
             throw new Error("PDF document not found.");
         }
 
+        // Check password before loading PDF
+        const allowed = await window.DocumentAccess.requestAccess(doc);
+
+        if (!allowed) {
+            elements.loading.classList.add("hidden");
+            elements.error.classList.remove("hidden");
+            elements.error.textContent =
+                "Access denied. Correct password required.";
+
+            return;
+        }
+
         elements.title.textContent = doc.title;
         elements.download.href = doc.file;
         elements.download.download = doc.file.split("/").pop();
 
+        // Require password when downloading
+        elements.download.dataset.documentDownload = "";
+        elements.download.dataset.documentId = doc.id;
+        
+
+
+        
         rememberRecent(doc.id);
         loadSettings();
 

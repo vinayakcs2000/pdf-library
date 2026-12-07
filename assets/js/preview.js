@@ -30,6 +30,20 @@ async function loadDocument() {
             throw new Error("Document not found.");
         }
 
+        // Check password before loading the document
+        const allowed = await window.DocumentAccess.requestAccess(documentData);
+
+        if (!allowed) {
+            documentContent.innerHTML = `
+                <div class="error-message">
+                    <h2>Access denied</h2>
+                    <p>You need the correct password to view this document.</p>
+                </div>
+            `;
+
+            return;
+        }
+
         const type = String(documentData.type || "").toLowerCase();
 
         documentTitle.textContent = documentData.title;
@@ -42,6 +56,9 @@ async function loadDocument() {
 
         downloadBtn.href = fileUrl;
         downloadBtn.download = documentData.file.split("/").pop();
+
+        downloadBtn.dataset.documentDownload = "";
+        downloadBtn.dataset.documentId = documentData.id;
 
         const fileResponse = await fetch(fileUrl);
 

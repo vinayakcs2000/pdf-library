@@ -70,9 +70,9 @@
         "preview": true,
         "download": true
     },
-        {
+    {
         "id": "add-your-theme-name-to-this-folder",
-        "title": "Add Your Theme Name to This Folder.This template for our wordpress theme development.",
+        "title": "Add Your Theme Name to This Folder. This template for our WordPress theme development.",
         "description": "Instructions for adding your theme name to the appropriate folder.",
         "category": "WordPress",
         "type": "zip",
@@ -93,7 +93,7 @@
     {
         "id": "task.zip",
         "title": "Task.zip",
-        "description": "A zip file containing task-related resources.",
+        "description": "A ZIP file containing task-related resources.",
         "category": "Programming",
         "type": "zip",
         "file": "documents/archives/task.zip",
@@ -118,7 +118,8 @@
         "type": "docx",
         "file": "documents/word/live-to-dev-site-setup1.docx",
         "preview": true,
-        "download": true
+        "download": true,
+        "passwordProtected": true,
+        "password": "1010"
     }
-
 ]

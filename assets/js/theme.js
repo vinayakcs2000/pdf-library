@@ -1,36 +1,41 @@
 
-const THEME_KEY = "pdf-library-theme";
+(function () {
+    const THEME_KEY = "pdf-library-theme";
 
-function applyTheme(theme) {
-    document.documentElement.setAttribute("data-theme", theme);
+    function applyTheme(theme) {
+        document.documentElement.setAttribute("data-theme", theme);
 
-    document.querySelectorAll("#themeToggle, [data-theme-toggle]")
-        .forEach(button => {
-            button.textContent = theme === "dark" ? "☀" : "☾";
-            button.setAttribute(
-                "aria-label",
-                theme === "dark" ? "Switch to light mode" : "Switch to dark mode"
-            );
-        });
-}
+        document.querySelectorAll("#themeToggle, [data-theme-toggle]")
+            .forEach(button => {
+                button.textContent = theme === "dark" ? "☀" : "☾";
 
-// Load saved theme
-const savedTheme = localStorage.getItem(THEME_KEY) || "light";
-applyTheme(savedTheme);
+                button.setAttribute(
+                    "aria-label",
+                    theme === "dark"
+                        ? "Switch to light mode"
+                        : "Switch to dark mode"
+                );
+            });
+    }
 
-// Handle theme buttons
-document.addEventListener("click", function (event) {
-    const button = event.target.closest(
-        "#themeToggle, [data-theme-toggle]"
-    );
+    // Apply saved theme
+    const savedTheme = localStorage.getItem(THEME_KEY) || "light";
+    applyTheme(savedTheme);
 
-    if (!button) return;
+    // Handle theme toggle clicks
+    document.addEventListener("click", function (event) {
+        const button = event.target.closest(
+            "#themeToggle, [data-theme-toggle]"
+        );
 
-    const currentTheme =
-        document.documentElement.getAttribute("data-theme") || "light";
+        if (!button) return;
 
-    const newTheme = currentTheme === "dark" ? "light" : "dark";
+        const currentTheme =
+            document.documentElement.getAttribute("data-theme") || "light";
 
-    localStorage.setItem(THEME_KEY, newTheme);
-    applyTheme(newTheme);
-});
+        const newTheme = currentTheme === "dark" ? "light" : "dark";
+
+        localStorage.setItem(THEME_KEY, newTheme);
+        applyTheme(newTheme);
+    });
+})();

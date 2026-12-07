@@ -4,8 +4,15 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>PDF Reader</title>
+
+    <!-- PDF.js official text-layer styles -->
+    <link
+        rel="stylesheet"
+        href="https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/web/pdf_viewer.css"
+    >
+
+    <!-- Your custom styles -->
     <link rel="stylesheet" href="assets/css/style.css">
-    <script src="assets/js/theme.js"></script>
 </head>
 <body class="reader-body">
 
@@ -144,6 +151,8 @@
 
 </main>
 
+<script src="assets/js/theme.js"></script>
+<script src="assets/js/access.js"></script>
 <script type="module" src="assets/js/reader.js"></script>
 </body>
 </html>

@@ -1,7 +1,7 @@
 
-/* ==============================
+/* =========================================
    THEME VARIABLES
-============================== */
+========================================= */
 
 :root {
     color-scheme: light;
@@ -29,12 +29,16 @@
     --shadow: 0 8px 30px rgba(0, 0, 0, 0.18);
 }
 
-/* ==============================
-   RESET
-============================== */
+/* =========================================
+   RESET & GLOBAL
+========================================= */
 
 * {
     box-sizing: border-box;
+}
+
+html {
+    scroll-behavior: smooth;
 }
 
 body {
@@ -46,12 +50,20 @@ body {
     transition: background 0.2s, color 0.2s;
 }
 
-button, input, select {
+button,
+input,
+select,
+textarea {
     font: inherit;
 }
 
-button, a {
+button,
+a {
     -webkit-tap-highlight-color: transparent;
+}
+
+button {
+    cursor: pointer;
 }
 
 a {
@@ -59,13 +71,13 @@ a {
     text-decoration: none;
 }
 
-button {
-    cursor: pointer;
+.hidden {
+    display: none !important;
 }
 
-/* ==============================
+/* =========================================
    HEADER
-============================== */
+========================================= */
 
 .topbar {
     height: 76px;
@@ -110,9 +122,9 @@ button {
     font-size: 19px;
 }
 
-/* ==============================
+/* =========================================
    HOMEPAGE
-============================== */
+========================================= */
 
 .container {
     width: min(1120px, 90%);
@@ -211,6 +223,10 @@ button {
     font-size: 14px;
 }
 
+/* =========================================
+   SEARCH & FILTERS
+========================================= */
+
 .search-bar {
     height: 53px;
     display: flex;
@@ -250,16 +266,19 @@ button {
     gap: 9px;
 }
 
-.filter-btn {
+.filter-btn,
+.category-filter-btn {
     border: 1px solid var(--border);
     background: var(--surface);
     color: var(--muted);
     border-radius: 30px;
     padding: 9px 17px;
     font-size: 12px;
+    cursor: pointer;
 }
 
-.filter-btn.active {
+.filter-btn.active,
+.category-filter-btn.active {
     background: var(--primary);
     color: white;
     border-color: var(--primary);
@@ -273,6 +292,10 @@ button {
     border-radius: 9px;
     outline: none;
 }
+
+/* =========================================
+   DOCUMENT GRID & CARDS
+========================================= */
 
 .pdf-grid {
     display: grid;
@@ -309,19 +332,11 @@ button {
     display: grid;
     place-items: center;
     border-radius: 8px;
-    background: rgba(255,255,255,0.22);
+    background: rgba(255, 255, 255, 0.22);
     color: white;
     font-weight: 800;
     font-size: 14px;
-    border: 1px solid rgba(255,255,255,0.4);
-}
-
-.pdf-category {
-    padding: 7px 12px;
-    background: rgba(255,255,255,0.2);
-    color: white;
-    border-radius: 30px;
-    font-size: 11px;
+    border: 1px solid rgba(255, 255, 255, 0.4);
 }
 
 .pdf-card-content {
@@ -331,6 +346,7 @@ button {
 .pdf-card-content h3 {
     font-size: 17px;
     margin: 0 0 10px;
+    overflow-wrap: anywhere;
 }
 
 .pdf-card-content p {
@@ -339,6 +355,17 @@ button {
     line-height: 1.7;
     min-height: 44px;
     margin: 0 0 18px;
+}
+
+.pdf-category {
+    display: inline-block;
+    margin-bottom: 12px;
+    padding: 5px 10px;
+    background: var(--primary-soft);
+    color: var(--primary);
+    border-radius: 20px;
+    font-size: 11px;
+    font-weight: 650;
 }
 
 .pdf-meta {
@@ -363,7 +390,8 @@ button {
 }
 
 .loading,
-.empty-state {
+.empty-state,
+.empty-message {
     text-align: center;
     color: var(--muted);
     padding: 40px 15px;
@@ -378,9 +406,75 @@ button {
     color: var(--text);
 }
 
-.hidden {
-    display: none !important;
+/* =========================================
+   MULTI-FORMAT DOCUMENT CARDS
+========================================= */
+
+.document-cover {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 150px;
 }
+
+.document-icon {
+    font-size: 56px;
+}
+
+.document-type-badge {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    padding: 5px 10px;
+    border-radius: 20px;
+    background: rgba(255, 255, 255, 0.92);
+    color: #292d3d;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.document-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 16px;
+}
+
+.document-actions a {
+    display: inline-flex;
+    flex: 1;
+    align-items: center;
+    justify-content: center;
+    padding: 10px 14px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    text-align: center;
+}
+
+.document-actions .read-btn {
+    background: var(--primary-soft);
+    color: var(--primary);
+}
+
+.document-actions .download-btn {
+    background: var(--primary);
+    color: #ffffff;
+}
+
+.document-actions a:hover {
+    opacity: 0.9;
+}
+
+.empty-message {
+    color: var(--muted);
+}
+
+/* =========================================
+   FOOTER
+========================================= */
 
 .footer {
     border-top: 1px solid var(--border);
@@ -390,9 +484,9 @@ button {
     font-size: 12px;
 }
 
-/* ==============================
-   PDF READER
-============================== */
+/* =========================================
+   PDF READER - BODY & HEADER
+========================================= */
 
 .reader-body {
     height: 100vh;
@@ -444,6 +538,10 @@ button {
     gap: 9px;
 }
 
+/* =========================================
+   PDF READER - MAIN LAYOUT
+========================================= */
+
 .reader-layout {
     height: calc(100vh - 70px);
     display: grid;
@@ -451,108 +549,19 @@ button {
 }
 
 .reader-sidebar {
+    min-width: 0;
     padding: 23px 18px;
     background: var(--surface);
     border-right: 1px solid var(--border);
     overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
 }
 
 .reader-sidebar h3 {
     font-size: 14px;
     margin: 0 0 17px;
-}
-
-.reader-search {
-    display: flex;
-    flex-direction: column;
-    gap: 9px;
-}
-
-.reader-search input {
-    width: 100%;
-    padding: 12px;
-    background: var(--bg);
-    color: var(--text);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    outline: none;
-}
-
-.reader-search button {
-    padding: 11px;
-    background: var(--primary);
-    color: white;
-    border: 0;
-    border-radius: 8px;
-}
-
-.search-results {
-    margin-top: 20px;
-    font-size: 12px;
-}
-
-.muted {
-    color: var(--muted);
-    line-height: 1.6;
-}
-
-.search-result {
-    display: flex;
-    flex-direction: column;
-    gap: 7px;
-    width: 100%;
-    padding: 12px;
-    margin-bottom: 9px;
-    text-align: left;
-    background: var(--bg);
-    border: 1px solid var(--border);
-    border-radius: 9px;
-    color: var(--text);
-}
-
-.search-result strong {
-    color: var(--primary);
-    font-size: 12px;
-}
-
-.search-result span {
-    font-size: 11px;
-    line-height: 1.5;
-    color: var(--muted);
-}
-
-.sidebar-note {
-    margin-top: 35px;
-    padding: 15px;
-    background: var(--bg);
-    border: 1px solid var(--border);
-    border-radius: 10px;
-}
-
-.sidebar-note strong {
-    display: block;
-    font-size: 12px;
-    margin-bottom: 13px;
-}
-
-.sidebar-note small {
-    display: block;
-    color: var(--muted);
-    margin-top: 10px;
-}
-
-.progress-track {
-    height: 6px;
-    background: var(--border);
-    border-radius: 20px;
-    overflow: hidden;
-}
-
-.progress-fill {
-    height: 100%;
-    width: 0;
-    background: var(--primary);
-    transition: width 0.2s;
 }
 
 .viewer-area {
@@ -567,6 +576,7 @@ button {
     display: flex;
     justify-content: center;
     align-items: center;
+    flex-wrap: wrap;
     gap: 25px;
     padding: 8px 15px;
     background: var(--surface);
@@ -601,137 +611,19 @@ button {
     border-radius: 6px;
 }
 
+/* =========================================
+   PDF VIEWPORT & MULTI-PAGE LAYOUT
+========================================= */
+
 .pdf-viewport {
     flex: 1;
     min-height: 0;
-    overflow: auto;
-    padding: 25px;
-    display: flex;
-    align-items: flex-start;
-    justify-content: center;
-    background: var(--bg);
-}
-
-.pdf-canvas-container {
-    max-width: 100%;
-    background: white;
-    box-shadow: 0 5px 25px rgba(0,0,0,0.15);
-}
-
-#pdfCanvas {
+    min-width: 0;
     display: block;
-    max-width: 100%;
-}
-
-.reader-error {
-    padding: 25px;
-    color: #d9534f;
-    text-align: center;
-}
-
-.viewer-area:fullscreen {
-    background: var(--bg);
-}
-
-.viewer-area:fullscreen .pdf-viewport {
-    height: calc(100vh - 58px);
-}
-
-@media (max-width: 850px) {
-    .pdf-grid {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-
-    .reader-layout {
-        grid-template-columns: 220px minmax(0, 1fr);
-    }
-}
-
-@media (max-width: 600px) {
-    .topbar {
-        height: 65px;
-        padding: 0 5%;
-    }
-
-    .hero {
-        padding: 45px 0 30px;
-    }
-
-    .stats {
-        grid-template-columns: 1fr;
-        gap: 10px;
-        margin-bottom: 40px;
-    }
-
-    .stat-card {
-        padding: 15px;
-    }
-
-    .pdf-grid {
-        grid-template-columns: 1fr;
-    }
-
-    .filter-row {
-        align-items: flex-start;
-        flex-direction: column;
-    }
-
-    .reader-header {
-        height: 62px;
-        gap: 10px;
-        padding: 0 10px;
-    }
-
-    .reader-layout {
-        height: calc(100vh - 62px);
-        grid-template-columns: 1fr;
-    }
-
-    .reader-sidebar {
-        display: none;
-    }
-
-    .toolbar {
-        gap: 10px;
-        justify-content: space-around;
-        padding: 7px 5px;
-    }
-
-    .toolbar-group {
-        gap: 5px;
-    }
-
-    .tool-btn {
-        width: 29px;
-        height: 29px;
-    }
-
-    .pdf-viewport {
-        padding: 12px 5px;
-    }
-
-    .reader-title strong {
-        font-size: 12px;
-    }
-}
-
-
-
-
-
-/* =================================
-   MULTI-PAGE PDF VIEWER
-================================= */
-
-.pdf-viewport {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: flex-start;
-    gap: 24px;
     overflow: auto;
     scroll-behavior: smooth;
     padding: 25px 15px;
+    background: var(--bg);
 }
 
 .pdf-pages-container {
@@ -742,8 +634,6 @@ button {
     width: 100%;
 }
 
-/* Individual PDF page */
-
 .pdf-page {
     position: relative;
     flex-shrink: 0;
@@ -752,16 +642,48 @@ button {
     overflow: hidden;
 }
 
-/* Canvas rendering */
+.pdf-page.hidden-page {
+    display: none;
+}
+
+.pdf-pages-container:empty {
+    display: none;
+}
+
+/* Canvas */
 
 .pdf-page-canvas {
+    position: absolute;
+    inset: 0;
     display: block;
+    z-index: 1;
+    pointer-events: none;
+}
+
+#pdfCanvas {
+    display: block;
+    max-width: 100%;
+}
+
+.pdf-canvas-container {
+    max-width: 100%;
+    background: white;
+    box-shadow: 0 5px 25px rgba(0, 0, 0, 0.15);
+}
+
+/* =========================================
+   SELECTABLE PDF TEXT LAYER
+========================================= */
+
+.pdf-page {
+    position: relative;
+}
+
+.pdf-page-canvas {
     position: absolute;
     inset: 0;
     z-index: 1;
 }
-
-/* Selectable PDF text layer */
 
 .pdf-page .textLayer {
     position: absolute;
@@ -771,12 +693,10 @@ button {
     line-height: 1;
     text-align: initial;
     transform-origin: 0 0;
-    opacity: 1;
     user-select: text;
     -webkit-user-select: text;
+    pointer-events: auto;
 }
-
-/* Individual text elements */
 
 .pdf-page .textLayer span,
 .pdf-page .textLayer br {
@@ -787,45 +707,13 @@ button {
     transform-origin: 0 0;
 }
 
-/* Text selection color */
-
 .pdf-page .textLayer ::selection {
     background: rgba(80, 130, 255, 0.35);
 }
 
-/* Make sure the PDF canvas doesn't block text selection */
-
-.pdf-page-canvas {
-    pointer-events: none;
-}
-
-/* Page loading indicator */
-
-.pdf-pages-container:empty {
-    display: none;
-}
-
-@media (max-width: 600px) {
-    .pdf-viewport {
-        padding: 12px 5px;
-    }
-
-    .pdf-pages-container {
-        gap: 14px;
-    }
-}
-
-
-
 /* =========================================
-   PDF READER - SIDEBAR TABS
+   READER SIDEBAR TABS
 ========================================= */
-
-.reader-sidebar {
-    display: flex;
-    flex-direction: column;
-    gap: 18px;
-}
 
 .sidebar-tabs {
     display: grid;
@@ -862,6 +750,89 @@ button {
     margin: 0 0 15px;
 }
 
+/* =========================================
+   READER SEARCH
+========================================= */
+
+.reader-search {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+}
+
+.reader-search input {
+    width: 100%;
+    padding: 12px;
+    background: var(--bg);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    outline: none;
+}
+
+.reader-search button {
+    padding: 11px;
+    background: var(--primary);
+    color: white;
+    border: 0;
+    border-radius: 8px;
+}
+
+.reader-search .secondary-btn {
+    margin-top: 2px;
+}
+
+.search-results {
+    margin-top: 20px;
+    font-size: 12px;
+}
+
+.search-result {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    width: 100%;
+    padding: 12px;
+    margin-bottom: 9px;
+    text-align: left;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    color: var(--text);
+}
+
+.search-result strong {
+    color: var(--primary);
+    font-size: 12px;
+}
+
+.search-result span {
+    font-size: 11px;
+    line-height: 1.5;
+    color: var(--muted);
+}
+
+.muted {
+    color: var(--muted);
+    line-height: 1.6;
+}
+
+/* Search highlighting */
+
+::highlight(pdf-search-highlight) {
+    background: rgba(255, 210, 50, 0.65);
+    color: inherit;
+}
+
+.pdf-search-fallback {
+    background: rgba(255, 210, 50, 0.65);
+    border-radius: 2px;
+}
+
+/* =========================================
+   READER BUTTONS & NOTES
+========================================= */
+
 .secondary-btn,
 .primary-btn {
     width: 100%;
@@ -883,22 +854,40 @@ button {
     background: var(--surface-2);
 }
 
-.reader-search .secondary-btn {
-    margin-top: 2px;
+.sidebar-note {
+    margin-top: 20px;
+    padding: 15px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 10px;
 }
 
-/* =========================================
-   SEARCH HIGHLIGHTS
-========================================= */
-
-::highlight(pdf-search-highlight) {
-    background: rgba(255, 210, 50, 0.65);
-    color: inherit;
+.sidebar-note strong {
+    display: block;
+    font-size: 12px;
+    margin-bottom: 13px;
 }
 
-.pdf-search-fallback {
-    background: rgba(255, 210, 50, 0.65);
-    border-radius: 2px;
+.sidebar-note small {
+    display: block;
+    color: var(--muted);
+    margin-top: 10px;
+}
+
+/* Reading progress */
+
+.progress-track {
+    height: 6px;
+    background: var(--border);
+    border-radius: 20px;
+    overflow: hidden;
+}
+
+.progress-fill {
+    height: 100%;
+    width: 0;
+    background: var(--primary);
+    transition: width 0.2s;
 }
 
 /* =========================================
@@ -936,7 +925,7 @@ button {
     height: auto;
     margin: 0 auto 7px;
     background: white;
-    box-shadow: 0 2px 7px rgba(0,0,0,.12);
+    box-shadow: 0 2px 7px rgba(0, 0, 0, 0.12);
 }
 
 .thumbnail-item span {
@@ -1036,73 +1025,32 @@ button {
 }
 
 /* =========================================
-   PDF PAGE LAYOUT
+   READER ERROR & FULLSCREEN
 ========================================= */
 
-.pdf-viewport {
-    display: block;
-    overflow: auto;
-    scroll-behavior: smooth;
-    padding: 25px 15px;
+.reader-error {
+    padding: 25px;
+    color: #d9534f;
+    text-align: center;
 }
 
-.pdf-pages-container {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 24px;
-    width: 100%;
+.viewer-area:fullscreen {
+    background: var(--bg);
 }
 
-.pdf-page {
-    position: relative;
-    flex-shrink: 0;
-    background: white;
-    box-shadow: 0 5px 25px rgba(0, 0, 0, .15);
-    overflow: hidden;
+.viewer-area:fullscreen .pdf-viewport {
+    height: calc(100vh - 58px);
 }
 
-.pdf-page-canvas {
-    position: absolute;
-    inset: 0;
-    display: block;
-    pointer-events: none;
-}
-
-.pdf-page .textLayer {
-    position: absolute;
-    inset: 0;
-    overflow: hidden;
-    z-index: 2;
-    line-height: 1;
-    text-align: initial;
-    transform-origin: 0 0;
-    user-select: text;
-    -webkit-user-select: text;
-}
-
-.pdf-page .textLayer span,
-.pdf-page .textLayer br {
-    position: absolute;
-    color: transparent;
-    white-space: pre;
-    cursor: text;
-    transform-origin: 0 0;
-}
-
-.pdf-page .textLayer ::selection {
-    background: rgba(80, 130, 255, .35);
-}
-
-.pdf-page.hidden-page {
-    display: none;
-}
-
-.pdf-pages-container:empty {
-    display: none;
-}
+/* =========================================
+   TABLET RESPONSIVE
+========================================= */
 
 @media (max-width: 850px) {
+    .pdf-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
     .reader-layout {
         grid-template-columns: 220px minmax(0, 1fr);
     }
@@ -1110,11 +1058,69 @@ button {
     .reader-sidebar {
         padding: 15px 10px;
     }
+
+    .toolbar {
+        gap: 12px;
+    }
 }
 
+/* =========================================
+   MOBILE RESPONSIVE
+========================================= */
+
 @media (max-width: 600px) {
-    .reader-layout {
+    .topbar {
+        height: 65px;
+        padding: 0 5%;
+    }
+
+    .hero {
+        padding: 45px 0 30px;
+    }
+
+    .hero h1 {
+        letter-spacing: -1px;
+    }
+
+    .stats {
         grid-template-columns: 1fr;
+        gap: 10px;
+        margin-bottom: 40px;
+    }
+
+    .stat-card {
+        padding: 15px;
+    }
+
+    .pdf-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .filter-row {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    .sort-select {
+        width: 100%;
+    }
+
+    /* Reader mobile layout */
+
+    .reader-header {
+        height: 62px;
+        gap: 10px;
+        padding: 0 10px;
+    }
+
+    .reader-title strong {
+        font-size: 12px;
+    }
+
+    .reader-layout {
+        height: calc(100vh - 62px);
+        grid-template-columns: 1fr;
+        grid-template-rows: auto minmax(0, 1fr);
     }
 
     .reader-sidebar {
@@ -1125,6 +1131,7 @@ button {
         border-right: 0;
         border-bottom: 1px solid var(--border);
         max-height: 42vh;
+        overflow-y: auto;
     }
 
     .sidebar-tabs {
@@ -1145,8 +1152,19 @@ button {
         display: none;
     }
 
-    .reader-layout {
-        height: calc(100vh - 62px);
+    .toolbar {
+        gap: 10px;
+        justify-content: space-around;
+        padding: 7px 5px;
+    }
+
+    .toolbar-group {
+        gap: 5px;
+    }
+
+    .tool-btn {
+        width: 29px;
+        height: 29px;
     }
 
     .pdf-viewport {
@@ -1156,79 +1174,49 @@ button {
     .pdf-pages-container {
         gap: 14px;
     }
+
+    .reader-actions {
+        gap: 5px;
+    }
 }
 
+/* =========================================
+   SMALL MOBILE SCREENS
+========================================= */
 
-/* =====================================
-   MULTI-FORMAT DOCUMENT LIBRARY
-===================================== */
+@media (max-width: 380px) {
+    .brand {
+        font-size: 16px;
+        gap: 8px;
+    }
 
-.document-cover {
-    position: relative;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    min-height: 150px;
-}
+    .brand-icon {
+        width: 34px;
+        height: 34px;
+    }
 
-.document-icon {
-    font-size: 56px;
-}
+    .reader-header {
+        gap: 6px;
+    }
 
-.document-type-badge {
-    position: absolute;
-    top: 12px;
-    right: 12px;
-    padding: 5px 10px;
-    border-radius: 20px;
-    background: var(--card-bg, #ffffff);
-    color: var(--text-color, #222222);
-    font-size: 12px;
-    font-weight: 600;
-}
+    .back-link {
+        font-size: 11px;
+    }
 
-.document-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 10px;
-    margin-top: 16px;
-}
+    .toolbar {
+        gap: 5px;
+    }
 
-.document-actions a {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    padding: 9px 14px;
-    border-radius: 8px;
-    text-decoration: none;
-    font-size: 13px;
-    font-weight: 600;
-    cursor: pointer;
-}
+    .toolbar-group {
+        font-size: 10px;
+    }
 
-.document-actions .download-btn {
-    background: var(--primary-color, #2563eb);
-    color: #ffffff;
-}
+    .document-actions {
+        gap: 7px;
+    }
 
-.category-filter-btn {
-    border: 1px solid var(--border-color, #dddddd);
-    border-radius: 20px;
-    padding: 8px 15px;
-    background: transparent;
-    color: inherit;
-    cursor: pointer;
-}
-
-.category-filter-btn.active {
-    background: var(--primary-color, #2563eb);
-    border-color: var(--primary-color, #2563eb);
-    color: #ffffff;
-}
-
-.empty-message {
-    grid-column: 1 / -1;
-    text-align: center;
-    padding: 30px 15px;
-    color: var(--text-color, #555555);
+    .document-actions a {
+        padding: 9px 8px;
+        font-size: 12px;
+    }
 }
