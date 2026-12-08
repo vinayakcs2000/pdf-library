@@ -28,6 +28,8 @@ const elements = {
     progressText: $("progressText"),
     searchInput: $("pdfSearch"),
     ocrButton: $("ocrCurrentPageBtn"),
+    clearOcrButton: $("clearOcrBtn"),
+    refreshOcrButton: $("refreshOcrBtn"),
     ocrStatus: $("ocrStatus"),
     searchResults: $("searchResults"),
     download: $("downloadBtn"),
@@ -104,6 +106,19 @@ async function getOcrPage(pageNumber) {
     });
 }
 
+async function updateOcrPageStatus(pageNumber) {
+    try {
+        const savedOcr = await getOcrPage(pageNumber);
+
+        elements.ocrStatus.textContent = savedOcr
+            ? `OCR available: Page ${pageNumber}`
+            : `OCR not yet performed: Page ${pageNumber}`;
+
+    } catch (error) {
+        console.error("OCR status check failed:", error);
+    }
+}
+
 
 async function saveOcrPage(
     pageNumber,
@@ -139,10 +154,207 @@ async function saveOcrPage(
 }
 
 
+/* =========================================
+   DELETE SAVED OCR DATA
+========================================= */
+
+async function deleteOcrPage(pageNumber) {
+    const database = await openOcrDatabase();
+
+    return new Promise((resolve, reject) => {
+        const transaction = database.transaction(
+            OCR_STORE_NAME,
+            "readwrite"
+        );
+
+        transaction.objectStore(OCR_STORE_NAME).delete(
+            `${documentId}:${pageNumber}`
+        );
+
+        transaction.oncomplete = () => resolve(true);
+        transaction.onerror = () => reject(transaction.error);
+    });
+}
+
+
+async function improveLowConfidenceLines(worker, sourceCanvas, lines) {
+    const confidenceThreshold = 75;
+    const padding = 35;
+
+    const improvedLines = lines.map(line => ({
+        ...line,
+        words: [...line.words]
+    }));
+
+    // Retry only lines containing low-confidence words.
+    const linesToRetry = improvedLines.filter(line =>
+        line.words.some(word => word.confidence < confidenceThreshold)
+    );
+
+    console.log(
+        "Lines selected for second OCR pass:",
+        linesToRetry.length
+    );
+
+    if (!linesToRetry.length) {
+        return improvedLines;
+    }
+
+    // PSM 7 tells Tesseract to treat each crop as one text line.
+    await worker.setParameters({
+        tessedit_pageseg_mode: "7",
+        preserve_interword_spaces: "1"
+    });
+
+    try {
+        for (const line of linesToRetry) {
+            const cropX = Math.max(
+                0,
+                Math.floor(line.x0 - padding)
+            );
+
+            const cropY = Math.max(
+                0,
+                Math.floor(line.y0 - padding)
+            );
+
+            const cropRight = Math.min(
+                sourceCanvas.width,
+                Math.ceil(line.x1 + padding)
+            );
+
+            const cropBottom = Math.min(
+                sourceCanvas.height,
+                Math.ceil(line.y1 + padding)
+            );
+
+            const cropWidth = cropRight - cropX;
+            const cropHeight = cropBottom - cropY;
+
+            if (cropWidth <= 0 || cropHeight <= 0) {
+                continue;
+            }
+
+            const cropCanvas = document.createElement("canvas");
+
+            cropCanvas.width = cropWidth;
+            cropCanvas.height = cropHeight;
+
+            const cropContext = cropCanvas.getContext("2d");
+
+            if (!cropContext) continue;
+
+            // Copy only the original low-confidence line area.
+            cropContext.drawImage(
+                sourceCanvas,
+                cropX,
+                cropY,
+                cropWidth,
+                cropHeight,
+                0,
+                0,
+                cropWidth,
+                cropHeight
+            );
+
+            const retryResult = await worker.recognize(
+                cropCanvas,
+                {},
+                { blocks: true }
+            );
+
+            const retryLines = (retryResult.data.blocks || [])
+                .flatMap(block =>
+                    (block.paragraphs || []).flatMap(paragraph =>
+                        paragraph.lines || []
+                    )
+                );
+
+            const retryWords = retryLines
+                .flatMap(retryLine => retryLine.words || [])
+                .filter(word =>
+                    word.text?.trim() && word.bbox
+                )
+                .map(word => ({
+                    text: word.text.trim(),
+                    x0: word.bbox.x0 + cropX,
+                    y0: word.bbox.y0 + cropY,
+                    x1: word.bbox.x1 + cropX,
+                    y1: word.bbox.y1 + cropY,
+                    confidence: word.confidence
+                }))
+                .sort((a, b) => a.x0 - b.x0);
+
+            if (!retryWords.length) continue;
+
+            const originalAverage =
+                line.words.reduce(
+                    (sum, word) => sum + word.confidence,
+                    0
+                ) / line.words.length;
+
+            const retryAverage =
+                retryWords.reduce(
+                    (sum, word) => sum + word.confidence,
+                    0
+                ) / retryWords.length;
+
+            // Avoid replacing a line if the second pass loses
+            // too many of its original words.
+            const enoughWords =
+                retryWords.length >=
+                Math.max(1, Math.floor(line.words.length * 0.7));
+
+            console.log("Second OCR line comparison:", {
+                originalText: line.words.map(word => word.text).join(" "),
+                retryText: retryWords.map(word => word.text).join(" "),
+                originalConfidence: Math.round(originalAverage),
+                retryConfidence: Math.round(retryAverage),
+                enoughWords
+            });
+
+            // Keep the second result only when it is better.
+            if (enoughWords && retryAverage > originalAverage) {
+                line.words = retryWords;
+
+                line.x0 = Math.min(
+                    ...retryWords.map(word => word.x0)
+                );
+
+                line.y0 = Math.min(
+                    ...retryWords.map(word => word.y0)
+                );
+
+                line.x1 = Math.max(
+                    ...retryWords.map(word => word.x1)
+                );
+
+                line.y1 = Math.max(
+                    ...retryWords.map(word => word.y1)
+                );
+
+                console.log(
+                    "Improved OCR line:",
+                    retryWords.map(word => word.text).join(" ")
+                );
+            }
+        }
+    } finally {
+        // Restore normal page recognition settings.
+        await worker.setParameters({
+            tessedit_pageseg_mode: "3",
+            preserve_interword_spaces: "1"
+        });
+    }
+
+    return improvedLines;
+}
 
 /* =========================================
    RUN OCR ON CURRENT PAGE
 ========================================= */
+
+
 
 
 async function runOcrForCurrentPage() {
@@ -155,12 +367,10 @@ async function runOcrForCurrentPage() {
     try {
         elements.ocrStatus.textContent = "Checking saved OCR...";
 
-        // Reuse previously recognised OCR data.
         const savedOcr = await getOcrPage(pageNumber);
 
         if (savedOcr) {
             displayOcrText(pageNumber, savedOcr);
-
             await buildSearchIndex();
 
             elements.ocrStatus.textContent = "OCR already available";
@@ -169,7 +379,6 @@ async function runOcrForCurrentPage() {
 
         elements.ocrStatus.textContent = "Loading OCR library...";
 
-        // Load Tesseract only when required.
         const { createWorker } = await import(
             "https://cdn.jsdelivr.net/npm/tesseract.js@6/+esm"
         );
@@ -177,12 +386,17 @@ async function runOcrForCurrentPage() {
         const worker = await createWorker("eng");
 
         try {
-            elements.ocrStatus.textContent = "Preparing page image...";
+            await worker.setParameters({
+                tessedit_pageseg_mode: "3",
+                preserve_interword_spaces: "1"
+            });
+
+            elements.ocrStatus.textContent =
+                "Preparing high-resolution page...";
 
             const page = await pdf.getPage(pageNumber);
 
-            // Render PDF page at 2x resolution.
-            const ocrScale = 2;
+            const ocrScale = 6;
 
             const viewport = page.getViewport({
                 scale: ocrScale
@@ -195,21 +409,23 @@ async function runOcrForCurrentPage() {
 
             const context = canvas.getContext("2d");
 
+            if (!context) {
+                throw new Error("Could not create OCR canvas context.");
+            }
+
             await page.render({
                 canvasContext: context,
                 viewport
             }).promise;
 
-            elements.ocrStatus.textContent = "Recognising text...";
+            elements.ocrStatus.textContent = "First OCR pass...";
 
-            // Request detailed OCR information.
             const result = await worker.recognize(
                 canvas,
                 {},
                 { blocks: true }
             );
 
-            // Extract lines from Tesseract blocks.
             const recognisedLines = (result.data.blocks || [])
                 .flatMap(block =>
                     (block.paragraphs || []).flatMap(paragraph =>
@@ -217,8 +433,7 @@ async function runOcrForCurrentPage() {
                     )
                 );
 
-            // Prepare line and word coordinates.
-            const lines = recognisedLines
+            let lines = recognisedLines
                 .map(line => {
                     const lineWords = (line.words || [])
                         .filter(word =>
@@ -237,30 +452,70 @@ async function runOcrForCurrentPage() {
                     if (!lineWords.length) return null;
 
                     return {
-                        x0: Math.min(
-                            ...lineWords.map(word => word.x0)
-                        ),
-                        y0: Math.min(
-                            ...lineWords.map(word => word.y0)
-                        ),
-                        x1: Math.max(
-                            ...lineWords.map(word => word.x1)
-                        ),
-                        y1: Math.max(
-                            ...lineWords.map(word => word.y1)
-                        ),
+                        x0: Math.min(...lineWords.map(word => word.x0)),
+                        y0: Math.min(...lineWords.map(word => word.y0)),
+                        x1: Math.max(...lineWords.map(word => word.x1)),
+                        y1: Math.max(...lineWords.map(word => word.y1)),
                         words: lineWords
                     };
                 })
                 .filter(Boolean)
                 .sort((a, b) => a.y0 - b.y0);
 
-            // Create one flat word array for existing search/storage.
+            // Second OCR pass: retry only low-confidence lines.
+            elements.ocrStatus.textContent =
+                "Improving low-confidence text...";
+
+            lines = await improveLowConfidenceLines(
+                worker,
+                canvas,
+                lines
+            );
+
+            // Rebuild the flat word array using the final line results.
             const words = lines.flatMap(line => line.words);
 
-            console.log("OCR recognised text:", result.data.text);
-            console.log("OCR recognised lines:", lines);
-            console.log("OCR recognised words:", words);
+            const finalText = lines
+                .map(line =>
+                    line.words.map(word => word.text).join(" ")
+                )
+                .join("\n");
+
+            const averageWordConfidence = words.length
+                ? words.reduce(
+                    (sum, word) => sum + word.confidence,
+                    0
+                ) / words.length
+                : 0;
+
+            console.log("Final OCR recognised text:", finalText);
+            console.log(
+                "First pass OCR confidence:",
+                result.data.confidence
+            );
+            console.log(
+                "Final average word confidence:",
+                Math.round(averageWordConfidence)
+            );
+            console.log("Final OCR lines:", lines);
+
+            const lowConfidenceWords = words.filter(
+                word => word.confidence < 75
+            );
+
+            console.log(
+                "Remaining low confidence words:",
+                lowConfidenceWords.length
+            );
+
+            console.table(
+                lowConfidenceWords.map(word => ({
+                    text: word.text,
+                    confidence: Math.round(word.confidence),
+                    x: Math.round(word.x0),
+                    y: Math.round(word.y0)
+                }))
+            );
 
             if (!words.length) {
                 elements.ocrStatus.textContent =
@@ -269,7 +524,6 @@ async function runOcrForCurrentPage() {
                 return;
             }
 
-            // Save OCR words and line structure.
             const ocrData = await saveOcrPage(
                 pageNumber,
                 canvas.width,
@@ -278,10 +532,8 @@ async function runOcrForCurrentPage() {
                 lines
             );
 
-            // Display selectable OCR text.
             displayOcrText(pageNumber, ocrData);
 
-            // Update existing PDF search index.
             await buildSearchIndex();
 
             elements.ocrStatus.textContent =
@@ -302,12 +554,123 @@ async function runOcrForCurrentPage() {
     }
 }
 
-// OCR button event listener.
 
+
+
+// OCR button event listener.
 elements.ocrButton?.addEventListener(
     "click",
     runOcrForCurrentPage
 );
+
+
+/* =========================================
+   REMOVE AND REFRESH OCR
+========================================= */
+
+/* =========================================
+   REMOVE AND REFRESH OCR
+========================================= */
+
+// Remove OCR data from the currently selected page.
+async function removeOcrForCurrentPage() {
+    const pageNumber = currentPage;
+
+    if (!pdf) return;
+
+    elements.clearOcrButton.disabled = true;
+    elements.refreshOcrButton.disabled = true;
+
+    try {
+        elements.ocrStatus.textContent =
+            `Removing OCR from page ${pageNumber}...`;
+
+        // Delete saved OCR data.
+        await deleteOcrPage(pageNumber);
+
+        // Remove visible OCR overlay.
+        const pageData = pageElements.get(pageNumber);
+
+        pageData?.textLayer
+            .querySelectorAll(".ocr-line")
+            .forEach(line => line.remove());
+
+        // Rebuild search index without the deleted OCR data.
+        await buildSearchIndex();
+
+        if (currentQuery) {
+            applySearchHighlights(currentQuery);
+        }
+
+        elements.ocrStatus.textContent =
+            `OCR removed from page ${pageNumber}`;
+
+    } catch (error) {
+        console.error("OCR removal failed:", error);
+
+        elements.ocrStatus.textContent =
+            "Unable to remove OCR data.";
+
+    } finally {
+        elements.clearOcrButton.disabled = false;
+        elements.refreshOcrButton.disabled = false;
+    }
+}
+
+
+// Delete old OCR and recognise the page again.
+async function refreshOcrForCurrentPage() {
+    const pageNumber = currentPage;
+
+    if (!pdf) return;
+
+    elements.clearOcrButton.disabled = true;
+    elements.refreshOcrButton.disabled = true;
+
+    try {
+        elements.ocrStatus.textContent =
+            `Refreshing OCR for page ${pageNumber}...`;
+
+        // Remove existing saved OCR.
+        await deleteOcrPage(pageNumber);
+
+        // Remove the previous OCR overlay.
+        const pageData = pageElements.get(pageNumber);
+
+        pageData?.textLayer
+            .querySelectorAll(".ocr-line")
+            .forEach(line => line.remove());
+
+        // Update search index before running new OCR.
+        await buildSearchIndex();
+
+        // Run OCR again. The old record no longer exists.
+        await runOcrForCurrentPage();
+
+    } catch (error) {
+        console.error("OCR refresh failed:", error);
+
+        elements.ocrStatus.textContent =
+            "Unable to refresh OCR.";
+
+    } finally {
+        elements.clearOcrButton.disabled = false;
+        elements.refreshOcrButton.disabled = false;
+    }
+}
+
+
+// Register button events.
+elements.clearOcrButton?.addEventListener(
+    "click",
+    removeOcrForCurrentPage
+);
+
+elements.refreshOcrButton?.addEventListener(
+    "click",
+    refreshOcrForCurrentPage
+);
+
 
 /* =========================================
    STORAGE
@@ -320,6 +683,8 @@ function readStorage(key, fallback) {
         return fallback;
     }
 }
+
+
 
 function saveStorage(key, value) {
     localStorage.setItem(key, JSON.stringify(value));
@@ -928,6 +1293,7 @@ function observePages() {
 
         if (pageNumber !== currentPage) {
             currentPage = pageNumber;
+            updateOcrPageStatus(pageNumber);
 
             if (viewMode === "single") {
                 applyViewMode();
@@ -962,6 +1328,7 @@ function goToPage(number) {
     if (!page) return;
 
     currentPage = pageNumber;
+    updateOcrPageStatus(pageNumber);
 
     applyViewMode();
 
