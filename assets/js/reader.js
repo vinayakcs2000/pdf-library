@@ -947,10 +947,35 @@ function displayOcrText(pageNumber, ocrData) {
             ((line.y1 - line.y0) / ocrData.imageHeight) *
             layerHeight;
 
+        const fontSize = Math.max(height * 0.8, 1);
+
         container.style.left = `${left}px`;
         container.style.top = `${top}px`;
-        container.style.fontSize = `${Math.max(height * 0.8, 1)}px`;
+        container.style.fontSize = `${fontSize}px`;
         container.style.lineHeight = `${Math.max(height, 1)}px`;
+
+        // Match the rendered OCR text width to its detected width.
+        const lineText = line.words
+            .map(word => word.text)
+            .join(" ");
+
+        const measureCanvas = document.createElement("canvas");
+        const measureContext = measureCanvas.getContext("2d");
+
+        measureContext.font = `${fontSize}px Arial`;
+
+        const naturalWidth = measureContext.measureText(lineText).width;
+
+        const targetWidth =
+            ((line.x1 - line.x0) / ocrData.imageWidth) * layerWidth;
+
+        if (naturalWidth > 0 && targetWidth > 0) {
+            const scaleX = targetWidth / naturalWidth;
+
+            container.style.width = `${naturalWidth}px`;
+            container.style.transform = `scaleX(${scaleX})`;
+            container.style.transformOrigin = "left top";
+        }
 
         line.words.forEach((word, index) => {
             if (index > 0) {
@@ -971,6 +996,46 @@ function displayOcrText(pageNumber, ocrData) {
         textLayer.appendChild(container);
     });
 }
+
+
+/* =========================================
+   OCR CUSTOM TEXT SELECTION
+========================================= */
+
+document.addEventListener("selectionchange", function () {
+    if (!window.CSS?.highlights || !window.Highlight) {
+        return;
+    }
+
+    const selection = window.getSelection();
+
+    if (!selection || selection.isCollapsed || !selection.rangeCount) {
+        CSS.highlights.delete("ocr-user-selection");
+        return;
+    }
+
+    const range = selection.getRangeAt(0);
+
+    const hasOcrText = Array.from(
+        document.querySelectorAll(".ocr-line")
+    ).some(line => {
+        try {
+            return range.intersectsNode(line);
+        } catch {
+            return false;
+        }
+    });
+
+    if (!hasOcrText) {
+        CSS.highlights.delete("ocr-user-selection");
+        return;
+    }
+
+    CSS.highlights.set(
+        "ocr-user-selection",
+        new Highlight(range.cloneRange())
+    );
+});
 
 
 

@@ -1253,11 +1253,19 @@ a {
     -webkit-user-select: text;
 }
 
+/* OCR TEXT SELECTION */
+
 .pdf-page .textLayer .ocr-line::selection,
 .pdf-page .textLayer .ocr-line *::selection {
-    background: rgba(80, 130, 255, 0.4);
+    background-color: rgba(0, 120, 255, 0.30) !important;
+    color: transparent !important;
 }
 
+.pdf-page .textLayer .ocr-line::-moz-selection,
+.pdf-page .textLayer .ocr-line *::-moz-selection {
+    background-color: rgba(0, 120, 255, 0.30) !important;
+    color: transparent !important;
+}
 
 /* OCR BUTTON */
 
@@ -1279,13 +1287,3 @@ a {
     max-width: 150px;
 }
 
-/* PDF and OCR search highlighting */
-
-::highlight(pdf-search-highlight) {
-    background-color: rgba(255, 220, 0, 0.65);
-    color: inherit;
-}
-
-.pdf-search-fallback {
-    background-color: rgba(255, 220, 0, 0.65);
-}
