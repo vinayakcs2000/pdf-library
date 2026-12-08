@@ -1257,14 +1257,14 @@ a {
 
 .pdf-page .textLayer .ocr-line::selection,
 .pdf-page .textLayer .ocr-line *::selection {
-    background-color: rgba(0, 120, 255, 0.30) !important;
-    color: transparent !important;
+    background-color: rgba(0, 120, 255, 0.25);
+    color: inherit;
 }
 
 .pdf-page .textLayer .ocr-line::-moz-selection,
 .pdf-page .textLayer .ocr-line *::-moz-selection {
-    background-color: rgba(0, 120, 255, 0.30) !important;
-    color: transparent !important;
+    background-color: rgba(0, 120, 255, 0.25);
+    color: inherit;
 }
 
 /* OCR BUTTON */

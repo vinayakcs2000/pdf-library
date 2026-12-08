@@ -49,6 +49,7 @@ let viewMode = "continuous";
 let pageElements = new Map();
 let searchIndex = [];
 let pageObserver = null;
+let renderObserver = null;
 let resizeTimer = null;
 let rendering = false;
 let currentQuery = "";
@@ -853,7 +854,8 @@ function createPageElement(pageNumber) {
         wrapper,
         canvas,
         textLayer,
-        rendered: false
+        rendered: false,
+        rendering: false
     };
 
     pageElements.set(pageNumber, pageData);
@@ -1211,81 +1213,96 @@ function scrollToSearchText(pageNumber, query, occurrence = 0) {
 ========================================= */
 
 async function renderPage(pageNumber) {
-    const page = await pdf.getPage(pageNumber);
     const pageData = pageElements.get(pageNumber);
 
-    if (!pageData) return;
-
-    const { wrapper, canvas, textLayer } = pageData;
-
-    const baseViewport = page.getViewport({ scale: 1 });
-    const scale = getPageScale(baseViewport);
-    const viewport = page.getViewport({ scale });
-
-    const outputScale = Math.min(
-        window.devicePixelRatio || 1,
-        2
-    );
-
-    wrapper.style.width = `${viewport.width}px`;
-    wrapper.style.height = `${viewport.height}px`;
-
-    canvas.width = Math.floor(viewport.width * outputScale);
-    canvas.height = Math.floor(viewport.height * outputScale);
-    canvas.style.width = `${viewport.width}px`;
-    canvas.style.height = `${viewport.height}px`;
-
-    const context = canvas.getContext("2d");
-
-    await page.render({
-        canvasContext: context,
-        viewport,
-        transform: outputScale !== 1
-            ? [
-                outputScale, 0,
-                0, outputScale,
-                0, 0
-            ]
-            : null
-    }).promise;
-
-    textLayer.replaceChildren();
-
-    textLayer.style.width = `${viewport.width}px`;
-    textLayer.style.height = `${viewport.height}px`;
-
-    wrapper.style.setProperty(
-        "--total-scale-factor",
-        String(viewport.scale)
-    );
-
-    const textContent = await page.getTextContent();
-
-    const task = new pdfjsLib.TextLayer({
-        textContentSource: textContent,
-        container: textLayer,
-        viewport: viewport
-    });
-
-    await task.render();
-
-    // Restore saved OCR words after rendering or zooming.
-    try {
-        const savedOcr = await getOcrPage(pageNumber);
-
-        if (savedOcr) {
-            displayOcrText(pageNumber, savedOcr);
-        }
-    } catch (error) {
-        console.warn("Could not restore OCR text:", error);
+    if (!pageData || pageData.rendered || pageData.rendering) {
+        return;
     }
 
-    pageData.rendered = true;
+    pageData.rendering = true;
 
-    if (currentQuery) {
-        applySearchHighlights(currentQuery);
+    try {
+        const page = await pdf.getPage(pageNumber);
+
+        const { wrapper, canvas, textLayer } = pageData;
+
+        const baseViewport = page.getViewport({ scale: 1 });
+        const scale = getPageScale(baseViewport);
+        const viewport = page.getViewport({ scale });
+
+        const outputScale = Math.min(
+            window.devicePixelRatio || 1,
+            2
+        );
+
+        wrapper.style.width = `${viewport.width}px`;
+        wrapper.style.height = `${viewport.height}px`;
+
+        canvas.width = Math.floor(viewport.width * outputScale);
+        canvas.height = Math.floor(viewport.height * outputScale);
+        canvas.style.width = `${viewport.width}px`;
+        canvas.style.height = `${viewport.height}px`;
+
+        const context = canvas.getContext("2d");
+
+        await page.render({
+            canvasContext: context,
+            viewport,
+            transform: outputScale !== 1
+                ? [
+                    outputScale, 0,
+                    0, outputScale,
+                    0, 0
+                ]
+                : null
+        }).promise;
+
+        textLayer.replaceChildren();
+
+        textLayer.style.width = `${viewport.width}px`;
+        textLayer.style.height = `${viewport.height}px`;
+
+        wrapper.style.setProperty(
+            "--total-scale-factor",
+            String(viewport.scale)
+        );
+
+        const textContent = await page.getTextContent();
+
+        const task = new pdfjsLib.TextLayer({
+            textContentSource: textContent,
+            container: textLayer,
+            viewport: viewport
+        });
+
+        await task.render();
+
+        // Restore saved OCR words after rendering or zooming.
+        try {
+            const savedOcr = await getOcrPage(pageNumber);
+
+            if (savedOcr) {
+                displayOcrText(pageNumber, savedOcr);
+            }
+        } catch (error) {
+            console.warn("Could not restore OCR text:", error);
+        }
+
+        pageData.rendered = true;
+
+        if (currentQuery) {
+            applySearchHighlights(currentQuery);
+        }
+
+    } catch (error) {
+        console.error(`Page ${pageNumber} rendering failed:`, error);
+        throw error;
+
+    } finally {
+        pageData.rendering = false;
     }
 }
+
 
 /* =========================================
    RENDER ALL PAGES
@@ -1304,16 +1321,41 @@ async function renderAllPages() {
             pageObserver.disconnect();
         }
 
-        for (let number = 1; number <= pdf.numPages; number++) {
-            createPageElement(number);
+        if (renderObserver) {
+            renderObserver.disconnect();
         }
 
+        // Get the first page to calculate placeholder dimensions.
+        const firstPage = await pdf.getPage(1);
+
+        const baseViewport = firstPage.getViewport({
+            scale: 1
+        });
+
+        const scale = getPageScale(baseViewport);
+
+        const placeholderViewport = firstPage.getViewport({
+            scale
+        });
+
+        // Create lightweight placeholders for all pages.
         for (let number = 1; number <= pdf.numPages; number++) {
-            await renderPage(number);
+            const pageData = createPageElement(number);
+
+            pageData.wrapper.style.width =
+                `${placeholderViewport.width}px`;
+
+            pageData.wrapper.style.height =
+                `${placeholderViewport.height}px`;
         }
 
+        // Set up lazy rendering and page tracking.
         observePages();
+
         applyViewMode();
+
+        // Render the page the user is currently viewing first.
+        await renderPage(currentPage);
 
     } catch (error) {
         console.error("Page rendering failed:", error);
@@ -1374,6 +1416,41 @@ function observePages() {
     pageElements.forEach(data => {
         pageObserver.observe(data.wrapper);
     });
+
+        // Render pages only when they approach the visible area.
+    renderObserver = new IntersectionObserver(entries => {
+        entries.forEach(entry => {
+            if (!entry.isIntersecting) return;
+
+            const pageNumber = Number(
+                entry.target.dataset.page
+            );
+
+            const pageData = pageElements.get(pageNumber);
+
+            if (
+                pageData &&
+                !pageData.rendered &&
+                !pageData.rendering
+            ) {
+                renderPage(pageNumber).catch(error => {
+                    console.error(
+                        `Unable to render page ${pageNumber}:`,
+                        error
+                    );
+                });
+            }
+        });
+    }, {
+        root: elements.viewport,
+        rootMargin: "900px 0px",
+        threshold: 0
+    });
+
+    pageElements.forEach(data => {
+        renderObserver.observe(data.wrapper);
+    });
+    
 }
 
 /* =========================================
@@ -1863,8 +1940,24 @@ async function initialize() {
         loadSettings();
 
         const loadingTask = pdfjsLib.getDocument({
-            url: doc.file
+            url: doc.file,
+            disableRange: false,
+            disableStream: true,
+            disableAutoFetch: true,
+            rangeChunkSize: 256 * 1024
         });
+
+        loadingTask.onProgress = ({ loaded, total }) => {
+            if (total) {
+                const percent = Math.round((loaded / total) * 100);
+
+                elements.loading.textContent =
+                    `Loading PDF... ${percent}%`;
+            } else {
+                elements.loading.textContent =
+                    "Loading PDF...";
+            }
+        };
 
         pdf = await loadingTask.promise;
 
