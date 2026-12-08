@@ -111,6 +111,16 @@
         "download": true
     },
     {
+        "id": "one-westferry-design",
+        "title": "One Westferry Design",
+        "description": "Design documents for the One Westferry project.",
+        "category": "Design",
+        "type": "pdf",
+        "file": "documents/pdfs/one-westferry-design.pdf",
+        "preview": true,
+        "download": true
+    },
+    {
         "id": "gulp-startup-guide",
         "title": "Gulp Startup Guide",
         "description": "A guide for getting started with Gulp task automation.",

@@ -1,13 +1,13 @@
 import {
     PDFJS_URL,
     PDFJS_WORKER_URL,
-    THEME_KEY,
     PROGRESS_KEY,
     RECENT_KEY
 } from "./config.js";
 
 const pdfjsLib = await import(PDFJS_URL);
 pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER_URL;
+
 
 const params = new URLSearchParams(location.search);
 const documentId = params.get("id");
@@ -27,6 +27,8 @@ const elements = {
     progressBar: $("progressBar"),
     progressText: $("progressText"),
     searchInput: $("pdfSearch"),
+    ocrButton: $("ocrCurrentPageBtn"),
+    ocrStatus: $("ocrStatus"),
     searchResults: $("searchResults"),
     download: $("downloadBtn"),
     thumbnailList: $("thumbnailList"),
@@ -50,6 +52,226 @@ let rendering = false;
 let currentQuery = "";
 
 /* =========================================
+   OCR STORAGE - INDEXEDDB
+========================================= */
+
+const OCR_DB_NAME = "pdf-library-ocr";
+const OCR_DB_VERSION = 1;
+const OCR_STORE_NAME = "pages";
+
+let ocrDatabasePromise = null;
+
+function openOcrDatabase() {
+    if (ocrDatabasePromise) return ocrDatabasePromise;
+
+    ocrDatabasePromise = new Promise((resolve, reject) => {
+        const request = indexedDB.open(
+            OCR_DB_NAME,
+            OCR_DB_VERSION
+        );
+
+        request.onupgradeneeded = () => {
+            const database = request.result;
+
+            if (!database.objectStoreNames.contains(OCR_STORE_NAME)) {
+                database.createObjectStore(OCR_STORE_NAME, {
+                    keyPath: "id"
+                });
+            }
+        };
+
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+    });
+
+    return ocrDatabasePromise;
+}
+
+async function getOcrPage(pageNumber) {
+    const database = await openOcrDatabase();
+
+    return new Promise((resolve, reject) => {
+        const transaction = database.transaction(
+            OCR_STORE_NAME,
+            "readonly"
+        );
+
+        const store = transaction.objectStore(OCR_STORE_NAME);
+        const request = store.get(`${documentId}:${pageNumber}`);
+
+        request.onsuccess = () => resolve(request.result || null);
+        request.onerror = () => reject(request.error);
+    });
+}
+
+async function saveOcrPage(pageNumber, imageWidth, imageHeight, words) {
+    const database = await openOcrDatabase();
+
+    const record = {
+        id: `${documentId}:${pageNumber}`,
+        documentId,
+        pageNumber,
+        imageWidth,
+        imageHeight,
+        words,
+        savedAt: new Date().toISOString()
+    };
+
+    return new Promise((resolve, reject) => {
+        const transaction = database.transaction(
+            OCR_STORE_NAME,
+            "readwrite"
+        );
+
+        transaction.objectStore(OCR_STORE_NAME).put(record);
+
+        transaction.oncomplete = () => resolve(record);
+        transaction.onerror = () => reject(transaction.error);
+    });
+}
+
+
+/* =========================================
+   RUN OCR ON CURRENT PAGE
+========================================= */
+
+async function runOcrForCurrentPage() {
+    if (!pdf || !elements.ocrButton) return;
+
+    const pageNumber = currentPage;
+
+    elements.ocrButton.disabled = true;
+
+    try {
+        elements.ocrStatus.textContent = "Checking saved OCR...";
+
+        // Reuse previously recognised text if available.
+        const savedOcr = await getOcrPage(pageNumber);
+
+        if (savedOcr) {
+            displayOcrText(pageNumber, savedOcr);
+
+            await buildSearchIndex();
+
+            elements.ocrStatus.textContent = "OCR already available";
+            return;
+        }
+
+        elements.ocrStatus.textContent = "Loading OCR library...";
+
+        // Load Tesseract only when the user clicks the OCR button.
+        const { createWorker } = await import(
+            "https://cdn.jsdelivr.net/npm/tesseract.js@6/+esm"
+        );
+
+        const worker = await createWorker("eng");
+
+        try {
+            elements.ocrStatus.textContent = "Preparing page image...";
+
+            const page = await pdf.getPage(pageNumber);
+
+            // Render at 2x resolution for better recognition.
+            const ocrScale = 2;
+            const viewport = page.getViewport({
+                scale: ocrScale
+            });
+
+            const canvas = document.createElement("canvas");
+
+            canvas.width = Math.ceil(viewport.width);
+            canvas.height = Math.ceil(viewport.height);
+
+            const context = canvas.getContext("2d");
+
+            await page.render({
+                canvasContext: context,
+                viewport
+            }).promise;
+
+            elements.ocrStatus.textContent = "Recognising text...";
+
+            // Request detailed OCR blocks, including word positions.
+            const result = await worker.recognize(
+                canvas,
+                {},
+                { blocks: true }
+            );
+
+            // Tesseract may return words inside blocks rather than
+            // directly inside result.data.words.
+            const recognisedWords = result.data.words ||
+                (result.data.blocks || []).flatMap(block =>
+                    (block.paragraphs || []).flatMap(paragraph =>
+                        (paragraph.lines || []).flatMap(line =>
+                            line.words || []
+                        )
+                    )
+                );
+
+            console.log("OCR recognised text:", result.data.text);
+            console.log("OCR recognised words:", recognisedWords);
+
+            const words = recognisedWords
+                .filter(word =>
+                    word.text &&
+                    word.text.trim() &&
+                    word.bbox
+                )
+                .map(word => ({
+                    text: word.text,
+                    x0: word.bbox.x0,
+                    y0: word.bbox.y0,
+                    x1: word.bbox.x1,
+                    y1: word.bbox.y1,
+                    confidence: word.confidence
+                }));
+
+            if (!words.length) {
+                elements.ocrStatus.textContent =
+                    "No text detected on this page.";
+
+                return;
+            }
+
+            // Save OCR text and its original image dimensions.
+            const ocrData = await saveOcrPage(
+                pageNumber,
+                canvas.width,
+                canvas.height,
+                words
+            );
+
+            // Display selectable OCR text over the PDF.
+            displayOcrText(pageNumber, ocrData);
+
+            // Include OCR text in the existing PDF search.
+            await buildSearchIndex();
+
+            elements.ocrStatus.textContent =
+                `OCR complete: ${words.length} words`;
+
+        } finally {
+            await worker.terminate();
+        }
+
+    } catch (error) {
+        console.error("OCR failed:", error);
+
+        elements.ocrStatus.textContent =
+            "OCR failed. Please try again.";
+
+    } finally {
+        elements.ocrButton.disabled = false;
+    }
+}
+
+elements.ocrButton?.addEventListener(
+    "click",
+    runOcrForCurrentPage
+);
+
+/* =========================================
    STORAGE
 ========================================= */
 
@@ -69,27 +291,7 @@ function documentStorageKey(type) {
     return `pdf-library-${type}-${documentId}`;
 }
 
-/* =========================================
-   THEME
-========================================= */
 
-function setTheme() {
-    const theme = localStorage.getItem(THEME_KEY) || "light";
-
-    document.documentElement.dataset.theme = theme;
-    $("themeToggle").textContent = theme === "dark" ? "☀" : "☾";
-}
-
-$("themeToggle").addEventListener("click", () => {
-    const current = document.documentElement.dataset.theme;
-
-    localStorage.setItem(
-        THEME_KEY,
-        current === "dark" ? "light" : "dark"
-    );
-
-    setTheme();
-});
 
 /* =========================================
    SIDEBAR TABS
@@ -257,6 +459,55 @@ function createPageElement(pageNumber) {
 }
 
 /* =========================================
+   DISPLAY OCR TEXT ON PDF PAGE
+========================================= */
+
+function displayOcrText(pageNumber, ocrData) {
+    const pageData = pageElements.get(pageNumber);
+
+    if (!pageData || !ocrData) return;
+
+    const { textLayer } = pageData;
+
+    // Remove previously displayed OCR words.
+    textLayer.querySelectorAll(".ocr-word").forEach(word => {
+        word.remove();
+    });
+
+    ocrData.words.forEach(word => {
+        if (!word.text || !word.text.trim()) return;
+
+        const left =
+            (word.x0 / ocrData.imageWidth) * textLayer.clientWidth;
+
+        const top =
+            (word.y0 / ocrData.imageHeight) * textLayer.clientHeight;
+
+        const width =
+            ((word.x1 - word.x0) / ocrData.imageWidth) *
+            textLayer.clientWidth;
+
+        const height =
+            ((word.y1 - word.y0) / ocrData.imageHeight) *
+            textLayer.clientHeight;
+
+        const span = document.createElement("span");
+
+        span.className = "ocr-word";
+        span.textContent = word.text;
+
+        span.style.left = `${left}px`;
+        span.style.top = `${top}px`;
+        span.style.width = `${Math.max(width, 1)}px`;
+        span.style.height = `${Math.max(height, 1)}px`;
+        span.style.fontSize = `${Math.max(height, 1)}px`;
+        span.style.lineHeight = "1";
+
+        textLayer.appendChild(span);
+    });
+}
+
+/* =========================================
    SEARCH HIGHLIGHTING
 ========================================= */
 
@@ -387,6 +638,17 @@ async function renderPage(pageNumber) {
     });
 
     await task.render();
+
+    // Restore saved OCR words after rendering or zooming.
+    try {
+        const savedOcr = await getOcrPage(pageNumber);
+
+        if (savedOcr) {
+            displayOcrText(pageNumber, savedOcr);
+        }
+    } catch (error) {
+        console.warn("Could not restore OCR text:", error);
+    }
 
     pageData.rendered = true;
 
@@ -615,9 +877,18 @@ async function buildSearchIndex() {
         const page = await pdf.getPage(number);
         const content = await page.getTextContent();
 
-        const text = content.items
-            .map(item => item.str || "")
-            .join(" ");
+        const pdfText = content.items
+        .map(item => item.str || "")
+        .join(" ");
+
+        // Get OCR text saved for this page, if available.
+        const savedOcr = await getOcrPage(number);
+
+        const ocrText = savedOcr
+            ? savedOcr.words.map(word => word.text).join(" ")
+            : "";
+
+        const text = `${pdfText} ${ocrText}`.trim();
 
         searchIndex.push({
             page: number,
@@ -896,7 +1167,6 @@ window.addEventListener("resize", () => {
 ========================================= */
 
 async function initialize() {
-    setTheme();
 
     if (!documentId) {
         elements.loading.classList.add("hidden");
