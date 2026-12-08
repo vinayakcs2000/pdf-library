@@ -104,7 +104,14 @@ async function getOcrPage(pageNumber) {
     });
 }
 
-async function saveOcrPage(pageNumber, imageWidth, imageHeight, words) {
+
+async function saveOcrPage(
+    pageNumber,
+    imageWidth,
+    imageHeight,
+    words,
+    lines
+) {
     const database = await openOcrDatabase();
 
     const record = {
@@ -114,6 +121,7 @@ async function saveOcrPage(pageNumber, imageWidth, imageHeight, words) {
         imageWidth,
         imageHeight,
         words,
+        lines,
         savedAt: new Date().toISOString()
     };
 
@@ -131,9 +139,11 @@ async function saveOcrPage(pageNumber, imageWidth, imageHeight, words) {
 }
 
 
+
 /* =========================================
    RUN OCR ON CURRENT PAGE
 ========================================= */
+
 
 async function runOcrForCurrentPage() {
     if (!pdf || !elements.ocrButton) return;
@@ -145,7 +155,7 @@ async function runOcrForCurrentPage() {
     try {
         elements.ocrStatus.textContent = "Checking saved OCR...";
 
-        // Reuse previously recognised text if available.
+        // Reuse previously recognised OCR data.
         const savedOcr = await getOcrPage(pageNumber);
 
         if (savedOcr) {
@@ -159,7 +169,7 @@ async function runOcrForCurrentPage() {
 
         elements.ocrStatus.textContent = "Loading OCR library...";
 
-        // Load Tesseract only when the user clicks the OCR button.
+        // Load Tesseract only when required.
         const { createWorker } = await import(
             "https://cdn.jsdelivr.net/npm/tesseract.js@6/+esm"
         );
@@ -171,8 +181,9 @@ async function runOcrForCurrentPage() {
 
             const page = await pdf.getPage(pageNumber);
 
-            // Render at 2x resolution for better recognition.
+            // Render PDF page at 2x resolution.
             const ocrScale = 2;
+
             const viewport = page.getViewport({
                 scale: ocrScale
             });
@@ -191,41 +202,65 @@ async function runOcrForCurrentPage() {
 
             elements.ocrStatus.textContent = "Recognising text...";
 
-            // Request detailed OCR blocks, including word positions.
+            // Request detailed OCR information.
             const result = await worker.recognize(
                 canvas,
                 {},
                 { blocks: true }
             );
 
-            // Tesseract may return words inside blocks rather than
-            // directly inside result.data.words.
-            const recognisedWords = result.data.words ||
-                (result.data.blocks || []).flatMap(block =>
+            // Extract lines from Tesseract blocks.
+            const recognisedLines = (result.data.blocks || [])
+                .flatMap(block =>
                     (block.paragraphs || []).flatMap(paragraph =>
-                        (paragraph.lines || []).flatMap(line =>
-                            line.words || []
-                        )
+                        paragraph.lines || []
                     )
                 );
 
-            console.log("OCR recognised text:", result.data.text);
-            console.log("OCR recognised words:", recognisedWords);
+            // Prepare line and word coordinates.
+            const lines = recognisedLines
+                .map(line => {
+                    const lineWords = (line.words || [])
+                        .filter(word =>
+                            word.text?.trim() && word.bbox
+                        )
+                        .map(word => ({
+                            text: word.text.trim(),
+                            x0: word.bbox.x0,
+                            y0: word.bbox.y0,
+                            x1: word.bbox.x1,
+                            y1: word.bbox.y1,
+                            confidence: word.confidence
+                        }))
+                        .sort((a, b) => a.x0 - b.x0);
 
-            const words = recognisedWords
-                .filter(word =>
-                    word.text &&
-                    word.text.trim() &&
-                    word.bbox
-                )
-                .map(word => ({
-                    text: word.text,
-                    x0: word.bbox.x0,
-                    y0: word.bbox.y0,
-                    x1: word.bbox.x1,
-                    y1: word.bbox.y1,
-                    confidence: word.confidence
-                }));
+                    if (!lineWords.length) return null;
+
+                    return {
+                        x0: Math.min(
+                            ...lineWords.map(word => word.x0)
+                        ),
+                        y0: Math.min(
+                            ...lineWords.map(word => word.y0)
+                        ),
+                        x1: Math.max(
+                            ...lineWords.map(word => word.x1)
+                        ),
+                        y1: Math.max(
+                            ...lineWords.map(word => word.y1)
+                        ),
+                        words: lineWords
+                    };
+                })
+                .filter(Boolean)
+                .sort((a, b) => a.y0 - b.y0);
+
+            // Create one flat word array for existing search/storage.
+            const words = lines.flatMap(line => line.words);
+
+            console.log("OCR recognised text:", result.data.text);
+            console.log("OCR recognised lines:", lines);
+            console.log("OCR recognised words:", words);
 
             if (!words.length) {
                 elements.ocrStatus.textContent =
@@ -234,18 +269,19 @@ async function runOcrForCurrentPage() {
                 return;
             }
 
-            // Save OCR text and its original image dimensions.
+            // Save OCR words and line structure.
             const ocrData = await saveOcrPage(
                 pageNumber,
                 canvas.width,
                 canvas.height,
-                words
+                words,
+                lines
             );
 
-            // Display selectable OCR text over the PDF.
+            // Display selectable OCR text.
             displayOcrText(pageNumber, ocrData);
 
-            // Include OCR text in the existing PDF search.
+            // Update existing PDF search index.
             await buildSearchIndex();
 
             elements.ocrStatus.textContent =
@@ -265,6 +301,8 @@ async function runOcrForCurrentPage() {
         elements.ocrButton.disabled = false;
     }
 }
+
+// OCR button event listener.
 
 elements.ocrButton?.addEventListener(
     "click",
@@ -462,6 +500,7 @@ function createPageElement(pageNumber) {
    DISPLAY OCR TEXT ON PDF PAGE
 ========================================= */
 
+
 function displayOcrText(pageNumber, ocrData) {
     const pageData = pageElements.get(pageNumber);
 
@@ -469,43 +508,107 @@ function displayOcrText(pageNumber, ocrData) {
 
     const { textLayer } = pageData;
 
-    // Remove previously displayed OCR words.
-    textLayer.querySelectorAll(".ocr-word").forEach(word => {
-        word.remove();
+    textLayer.querySelectorAll(".ocr-line").forEach(line => {
+        line.remove();
     });
 
-    ocrData.words.forEach(word => {
-        if (!word.text || !word.text.trim()) return;
+    const layerWidth = textLayer.clientWidth;
+    const layerHeight = textLayer.clientHeight;
+
+    if (!layerWidth || !layerHeight) return;
+
+    // Support previously saved OCR records that contain words only.
+    let lines = ocrData.lines;
+
+    if (!lines?.length) {
+        const sortedWords = [...(ocrData.words || [])]
+            .sort((a, b) => a.y0 - b.y0 || a.x0 - b.x0);
+
+        lines = [];
+
+        sortedWords.forEach(word => {
+            const wordCenter = (word.y0 + word.y1) / 2;
+            const wordHeight = word.y1 - word.y0;
+
+            let line = lines.find(item => {
+                const center = (item.y0 + item.y1) / 2;
+                const tolerance = Math.max(
+                    wordHeight,
+                    item.y1 - item.y0
+                ) * 0.6;
+
+                return Math.abs(center - wordCenter) <= tolerance;
+            });
+
+            if (!line) {
+                line = {
+                    x0: word.x0,
+                    y0: word.y0,
+                    x1: word.x1,
+                    y1: word.y1,
+                    words: []
+                };
+
+                lines.push(line);
+            }
+
+            line.words.push(word);
+
+            line.x0 = Math.min(line.x0, word.x0);
+            line.y0 = Math.min(line.y0, word.y0);
+            line.x1 = Math.max(line.x1, word.x1);
+            line.y1 = Math.max(line.y1, word.y1);
+        });
+
+        lines.forEach(line => {
+            line.words.sort((a, b) => a.x0 - b.x0);
+        });
+
+        lines.sort((a, b) => a.y0 - b.y0);
+    }
+
+    lines.forEach(line => {
+        const container = document.createElement("div");
+
+        container.className = "ocr-line";
 
         const left =
-            (word.x0 / ocrData.imageWidth) * textLayer.clientWidth;
+            (line.x0 / ocrData.imageWidth) * layerWidth;
 
         const top =
-            (word.y0 / ocrData.imageHeight) * textLayer.clientHeight;
-
-        const width =
-            ((word.x1 - word.x0) / ocrData.imageWidth) *
-            textLayer.clientWidth;
+            (line.y0 / ocrData.imageHeight) * layerHeight;
 
         const height =
-            ((word.y1 - word.y0) / ocrData.imageHeight) *
-            textLayer.clientHeight;
+            ((line.y1 - line.y0) / ocrData.imageHeight) *
+            layerHeight;
 
-        const span = document.createElement("span");
+        container.style.left = `${left}px`;
+        container.style.top = `${top}px`;
+        container.style.fontSize = `${Math.max(height * 0.8, 1)}px`;
+        container.style.lineHeight = `${Math.max(height, 1)}px`;
 
-        span.className = "ocr-word";
-        span.textContent = word.text;
+        line.words.forEach((word, index) => {
+            if (index > 0) {
+                // Real whitespace, preserved when copying.
+                container.appendChild(
+                    document.createTextNode(" ")
+                );
+            }
 
-        span.style.left = `${left}px`;
-        span.style.top = `${top}px`;
-        span.style.width = `${Math.max(width, 1)}px`;
-        span.style.height = `${Math.max(height, 1)}px`;
-        span.style.fontSize = `${Math.max(height, 1)}px`;
-        span.style.lineHeight = "1";
+            const span = document.createElement("span");
 
-        textLayer.appendChild(span);
+            span.className = "ocr-word";
+            span.textContent = word.text;
+
+            container.appendChild(span);
+        });
+
+        textLayer.appendChild(container);
     });
 }
+
+
+
 
 /* =========================================
    SEARCH HIGHLIGHTING
@@ -523,6 +626,87 @@ function clearSearchHighlights() {
     });
 }
 
+
+// Find matching text across multiple text nodes.
+function getTextMatches(container, query) {
+    const walker = document.createTreeWalker(
+        container,
+        NodeFilter.SHOW_TEXT
+    );
+
+    const segments = [];
+    let fullText = "";
+    let node;
+
+    while ((node = walker.nextNode())) {
+        const value = node.textContent || "";
+
+        if (!value.length) continue;
+
+        segments.push({
+            node,
+            start: fullText.length,
+            end: fullText.length + value.length
+        });
+
+        fullText += value;
+    }
+
+    const lowerText = fullText.toLowerCase();
+    const lowerQuery = query.toLowerCase();
+
+    const matches = [];
+
+    function getPosition(index) {
+        for (let i = 0; i < segments.length; i++) {
+            const segment = segments[i];
+
+            if (
+                index >= segment.start &&
+                index < segment.end
+            ) {
+                return {
+                    node: segment.node,
+                    offset: index - segment.start
+                };
+            }
+        }
+
+        if (index === fullText.length && segments.length) {
+            const last = segments[segments.length - 1];
+
+            return {
+                node: last.node,
+                offset: last.node.textContent.length
+            };
+        }
+
+        return null;
+    }
+
+    let position = 0;
+
+    while (
+        (position = lowerText.indexOf(lowerQuery, position)) !== -1
+    ) {
+        const start = getPosition(position);
+        const end = getPosition(position + query.length);
+
+        if (start && end) {
+            const range = document.createRange();
+
+            range.setStart(start.node, start.offset);
+            range.setEnd(end.node, end.offset);
+
+            matches.push(range);
+        }
+
+        position += query.length;
+    }
+
+    return matches;
+}
+
 function applySearchHighlights(query) {
     clearSearchHighlights();
 
@@ -531,36 +715,25 @@ function applySearchHighlights(query) {
     currentQuery = query;
 
     const ranges = [];
-    const fallbackNodes = [];
 
     pageElements.forEach(pageData => {
-        const walker = document.createTreeWalker(
+        const matches = getTextMatches(
             pageData.textLayer,
-            NodeFilter.SHOW_TEXT
+            query
         );
 
-        let node;
+        ranges.push(...matches);
 
-        while ((node = walker.nextNode())) {
-            const text = node.textContent || "";
-            const lowerText = text.toLowerCase();
-            let position = 0;
+        if (!window.CSS?.highlights) {
+            matches.forEach(range => {
+                let node = range.startContainer.parentElement;
 
-            while (
-                (position = lowerText.indexOf(query, position)) !== -1
-            ) {
-                const range = document.createRange();
+                while (node && !node.classList.contains("ocr-word")) {
+                    node = node.parentElement;
+                }
 
-                range.setStart(node, position);
-                range.setEnd(node, position + query.length);
-
-                ranges.push(range);
-                position += query.length;
-            }
-
-            if (lowerText.includes(query)) {
-                fallbackNodes.push(node.parentElement);
-            }
+                node?.classList.add("pdf-search-fallback");
+            });
         }
     });
 
@@ -569,12 +742,39 @@ function applySearchHighlights(query) {
             "pdf-search-highlight",
             new Highlight(...ranges)
         );
-    } else {
-        fallbackNodes.forEach(node => {
-            node?.classList.add("pdf-search-fallback");
-        });
     }
 }
+
+// Scroll to the actual matching text, not just the page.
+function scrollToSearchText(pageNumber, query, occurrence = 0) {
+    const pageData = pageElements.get(pageNumber);
+
+    if (!pageData) return;
+
+    const matches = getTextMatches(
+        pageData.textLayer,
+        query
+    );
+
+    const range = matches[occurrence] || matches[0];
+
+    if (!range) return;
+
+    const rect = range.getBoundingClientRect();
+    const viewportRect = elements.viewport.getBoundingClientRect();
+
+    const targetTop =
+        elements.viewport.scrollTop +
+        rect.top -
+        viewportRect.top -
+        100;
+
+    elements.viewport.scrollTo({
+        top: Math.max(0, targetTop),
+        behavior: "smooth"
+    });
+}
+
 
 /* =========================================
    RENDER ONE PDF PAGE
@@ -925,11 +1125,13 @@ function searchPDF() {
     searchIndex.forEach(item => {
         const lowerText = item.text.toLowerCase();
         let position = 0;
+        let occurrence = 0;
 
         while (
             (position = lowerText.indexOf(query, position)) !== -1
         ) {
             const start = Math.max(0, position - 55);
+
             const end = Math.min(
                 item.text.length,
                 position + query.length + 75
@@ -937,9 +1139,11 @@ function searchPDF() {
 
             matches.push({
                 page: item.page,
+                occurrence,
                 snippet: item.text.slice(start, end).trim()
             });
 
+            occurrence++;
             position += query.length;
 
             if (matches.length >= 100) break;
@@ -971,7 +1175,16 @@ function searchPDF() {
 
         button.addEventListener("click", () => {
             goToPage(match.page);
+
             applySearchHighlights(query);
+
+            requestAnimationFrame(() => {
+                scrollToSearchText(
+                    match.page,
+                    query,
+                    match.occurrence
+                );
+            });
         });
 
         elements.searchResults.appendChild(button);
