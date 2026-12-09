@@ -48,8 +48,15 @@ let viewMode = "continuous";
 
 let pageElements = new Map();
 let searchIndex = [];
+// Main PDF page rendering queue
+let renderQueue = [];
+let activePageRenders = 0;
+
+const MAX_CONCURRENT_RENDERS = 2;
 let pageObserver = null;
 let renderObserver = null;
+let pageScrollHandler = null;
+let thumbnailObserver = null;
 let resizeTimer = null;
 let rendering = false;
 let currentQuery = "";
@@ -855,7 +862,8 @@ function createPageElement(pageNumber) {
         canvas,
         textLayer,
         rendered: false,
-        rendering: false
+        rendering: false,
+        pendingRelease: false
     };
 
     pageElements.set(pageNumber, pageData);
@@ -1207,6 +1215,106 @@ function scrollToSearchText(pageNumber, query, occurrence = 0) {
     });
 }
 
+/* =========================================
+   RELEASE OFF-SCREEN PDF PAGE MEMORY
+========================================= */
+
+function releasePage(pageData) {
+    if (!pageData) return;
+
+    if (pageData.rendering) {
+        pageData.pendingRelease = true;
+        return;
+    }
+
+    if (!pageData.rendered) {
+        pageData.pendingRelease = false;
+        return;
+    }
+
+    pageData.canvas.width = 0;
+    pageData.canvas.height = 0;
+
+    pageData.textLayer.replaceChildren();
+
+    pageData.rendered = false;
+    pageData.pendingRelease = false;
+}
+
+
+/* =========================================
+   CONTROLLED PDF PAGE RENDER QUEUE
+========================================= */
+
+function queuePageRender(pageNumber) {
+    const pageData = pageElements.get(pageNumber);
+
+    if (
+        !pageData ||
+        pageData.rendered ||
+        pageData.rendering
+    ) {
+        return;
+    }
+
+    // Avoid adding the same page more than once.
+    if (renderQueue.some(item => item.pageNumber === pageNumber)) {
+        return;
+    }
+
+    renderQueue.push({ pageNumber });
+
+    processRenderQueue();
+}
+
+
+function processRenderQueue() {
+    while (
+        activePageRenders < MAX_CONCURRENT_RENDERS &&
+        renderQueue.length > 0
+    ) {
+        // Prioritize pages closest to the current page.
+        renderQueue.sort((a, b) =>
+            Math.abs(a.pageNumber - currentPage) -
+            Math.abs(b.pageNumber - currentPage)
+        );
+
+        const next = renderQueue.shift();
+
+        const pageData = pageElements.get(next.pageNumber);
+
+        if (
+            !pageData ||
+            pageData.rendered ||
+            pageData.rendering
+        ) {
+            continue;
+        }
+
+        activePageRenders++;
+
+        renderPage(next.pageNumber)
+            .catch(error => {
+                console.error(
+                    `Unable to render page ${next.pageNumber}:`,
+                    error
+                );
+            })
+            .finally(() => {
+                activePageRenders--;
+
+                processRenderQueue();
+            });
+    }
+}
+
+
+function removeQueuedPage(pageNumber) {
+    renderQueue = renderQueue.filter(
+        item => item.pageNumber !== pageNumber
+    );
+}
+
 
 /* =========================================
    RENDER ONE PDF PAGE
@@ -1300,6 +1408,12 @@ async function renderPage(pageNumber) {
 
     } finally {
         pageData.rendering = false;
+
+        // Release the page if it moved off-screen
+        // while PDF.js was rendering it.
+        if (pageData.pendingRelease) {
+            releasePage(pageData);
+        }
     }
 }
 
@@ -1312,6 +1426,7 @@ async function renderAllPages() {
     if (!pdf || rendering) return;
 
     rendering = true;
+    renderQueue = [];
 
     try {
         elements.pages.replaceChildren();
@@ -1382,63 +1497,116 @@ function applyViewMode() {
     });
 }
 
+
 function observePages() {
+    // Disconnect the previous page observer.
     if (pageObserver) {
         pageObserver.disconnect();
+        pageObserver = null;
     }
 
-    pageObserver = new IntersectionObserver(entries => {
-        const visible = entries
-            .filter(entry => entry.isIntersecting)
-            .sort((a, b) => b.intersectionRatio - a.intersectionRatio);
-
-        if (!visible.length) return;
-
-        const pageNumber = Number(
-            visible[0].target.dataset.page
+    // Remove the previous scroll listener to prevent duplicates.
+    if (pageScrollHandler) {
+        elements.viewport.removeEventListener(
+            "scroll",
+            pageScrollHandler
         );
+    }
 
-        if (pageNumber !== currentPage) {
-            currentPage = pageNumber;
-            updateOcrPageStatus(pageNumber);
+    // Track the page occupying the largest visible area.
+    pageScrollHandler = function () {
+        const viewportRect =
+            elements.viewport.getBoundingClientRect();
 
-            if (viewMode === "single") {
-                applyViewMode();
+        let bestPage = null;
+        let maxVisibleHeight = 0;
+        let closestCenterDistance = Infinity;
+
+        pageElements.forEach((data, pageNumber) => {
+            const rect = data.wrapper.getBoundingClientRect();
+
+            const visibleTop = Math.max(
+                rect.top,
+                viewportRect.top
+            );
+
+            const visibleBottom = Math.min(
+                rect.bottom,
+                viewportRect.bottom
+            );
+
+            const visibleHeight = Math.max(
+                0,
+                visibleBottom - visibleTop
+            );
+
+            if (visibleHeight <= 0) return;
+
+            const pageCenter =
+                (rect.top + rect.bottom) / 2;
+
+            const viewportCenter =
+                (viewportRect.top + viewportRect.bottom) / 2;
+
+            const centerDistance = Math.abs(
+                pageCenter - viewportCenter
+            );
+
+            if (
+                visibleHeight > maxVisibleHeight ||
+                (
+                    visibleHeight === maxVisibleHeight &&
+                    centerDistance < closestCenterDistance
+                )
+            ) {
+                maxVisibleHeight = visibleHeight;
+                closestCenterDistance = centerDistance;
+                bestPage = pageNumber;
             }
+        });
 
-            saveProgress();
+        if (bestPage === null || bestPage === currentPage) {
+            return;
         }
-    }, {
-        root: elements.viewport,
-        threshold: [0.25, 0.5, 0.75]
-    });
 
-    pageElements.forEach(data => {
-        pageObserver.observe(data.wrapper);
-    });
+        currentPage = bestPage;
 
-        // Render pages only when they approach the visible area.
+        updateOcrPageStatus(bestPage);
+
+        if (viewMode === "single") {
+            applyViewMode();
+        }
+
+        saveProgress();
+    };
+
+    elements.viewport.addEventListener(
+        "scroll",
+        pageScrollHandler,
+        { passive: true }
+    );
+
+    // Update the page indicator immediately.
+    pageScrollHandler();
+
+    // Keep the existing lazy page-rendering observer.
+    renderObserver?.disconnect();
+
     renderObserver = new IntersectionObserver(entries => {
         entries.forEach(entry => {
-            if (!entry.isIntersecting) return;
-
             const pageNumber = Number(
                 entry.target.dataset.page
             );
 
             const pageData = pageElements.get(pageNumber);
 
-            if (
-                pageData &&
-                !pageData.rendered &&
-                !pageData.rendering
-            ) {
-                renderPage(pageNumber).catch(error => {
-                    console.error(
-                        `Unable to render page ${pageNumber}:`,
-                        error
-                    );
-                });
+            if (!pageData) return;
+
+            if (entry.isIntersecting) {
+                queuePageRender(pageNumber);
+            } else {
+                removeQueuedPage(pageNumber);
+                releasePage(pageData);
             }
         });
     }, {
@@ -1450,8 +1618,8 @@ function observePages() {
     pageElements.forEach(data => {
         renderObserver.observe(data.wrapper);
     });
-    
 }
+
 
 /* =========================================
    PAGE NAVIGATION
@@ -1717,15 +1885,18 @@ $("clearSearchBtn").addEventListener("click", () => {
 });
 
 /* =========================================
-   PAGE THUMBNAILS
+   LAZY PAGE THUMBNAILS
 ========================================= */
 
 async function buildThumbnails() {
     elements.thumbnailStatus.textContent =
-        `Creating ${pdf.numPages} page previews...`;
+        `Preparing ${pdf.numPages} page previews...`;
 
     elements.thumbnailList.replaceChildren();
 
+    thumbnailObserver?.disconnect();
+
+    // Create lightweight thumbnail placeholders.
     for (let number = 1; number <= pdf.numPages; number++) {
         const button = document.createElement("button");
         button.className = "thumbnail-item";
@@ -1733,6 +1904,10 @@ async function buildThumbnails() {
 
         const canvas = document.createElement("canvas");
         const label = document.createElement("span");
+
+        canvas.dataset.page = number;
+        canvas.dataset.rendered = "false";
+        canvas.dataset.rendering = "false";
 
         label.textContent = `Page ${number}`;
 
@@ -1742,27 +1917,100 @@ async function buildThumbnails() {
         button.addEventListener("click", () => {
             goToPage(number);
         });
-
-        try {
-            const page = await pdf.getPage(number);
-            const viewport = page.getViewport({ scale: 0.2 });
-
-            canvas.width = Math.ceil(viewport.width);
-            canvas.height = Math.ceil(viewport.height);
-
-            await page.render({
-                canvasContext: canvas.getContext("2d"),
-                viewport
-            }).promise;
-
-        } catch (error) {
-            console.warn(`Thumbnail ${number} failed:`, error);
-        }
     }
+
+    // Render only thumbnails near the visible sidebar area.
+    thumbnailObserver = new IntersectionObserver(entries => {
+        entries.forEach(entry => {
+            const canvas = entry.target;
+
+            if (entry.isIntersecting) {
+                if (
+                    canvas.dataset.rendered === "false" &&
+                    canvas.dataset.rendering === "false"
+                ) {
+                    renderThumbnail(canvas);
+                }
+
+            } else if (canvas.dataset.rendering === "true") {
+                canvas.dataset.releasePending = "true";
+
+            } else if (canvas.dataset.rendered === "true") {
+                canvas.width = 0;
+                canvas.height = 0;
+                canvas.dataset.rendered = "false";
+            }
+        });
+    }, {
+        root: elements.thumbnailList,
+        rootMargin: "150px 0px",
+        threshold: 0
+    });
+
+    elements.thumbnailList
+        .querySelectorAll("canvas")
+        .forEach(canvas => {
+            thumbnailObserver.observe(canvas);
+        });
 
     elements.thumbnailStatus.textContent =
         `${pdf.numPages} pages`;
+
     updateActiveThumbnail();
+}
+
+
+/* =========================================
+   RENDER ONE THUMBNAIL
+========================================= */
+
+async function renderThumbnail(canvas) {
+    const number = Number(canvas.dataset.page);
+
+    if (
+        !number ||
+        canvas.dataset.rendering === "true" ||
+        canvas.dataset.rendered === "true"
+    ) {
+        return;
+    }
+
+    canvas.dataset.rendering = "true";
+
+    try {
+        const page = await pdf.getPage(number);
+
+        const viewport = page.getViewport({
+            scale: 0.2
+        });
+
+        canvas.width = Math.ceil(viewport.width);
+        canvas.height = Math.ceil(viewport.height);
+
+        await page.render({
+            canvasContext: canvas.getContext("2d"),
+            viewport
+        }).promise;
+
+        canvas.dataset.rendered = "true";
+
+    } catch (error) {
+        console.warn(
+            `Thumbnail ${number} failed:`,
+            error
+        );
+
+    } finally {
+        canvas.dataset.rendering = "false";
+
+        if (canvas.dataset.releasePending === "true") {
+            canvas.width = 0;
+            canvas.height = 0;
+
+            canvas.dataset.rendered = "false";
+            canvas.dataset.releasePending = "false";
+        }
+    }
 }
 
 function updateActiveThumbnail() {
