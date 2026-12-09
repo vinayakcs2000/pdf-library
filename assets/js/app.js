@@ -141,6 +141,15 @@ function createDocumentCard(document) {
            </a>`
         : "";
 
+    const figmaViewButton = type === "pdf" && canPreview
+    ? `<a
+        class="figma-view-btn"
+        href="figmaview.html?id=${encodeURIComponent(document.id)}"
+        >
+        Figma View
+        </a>`
+    : "";
+
     const downloadButton = canDownload
     ? `<a
         href="${escapeHTML(document.file)}"
@@ -176,6 +185,7 @@ function createDocumentCard(document) {
                 <div class="document-actions">
                     ${previewButton}
                     ${downloadButton}
+                    ${figmaViewButton}
                 </div>
             </div>
         </article>

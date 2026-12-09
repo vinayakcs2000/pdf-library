@@ -1,0 +1,186 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>PDF Canvas Viewer</title>
+
+    <link rel="stylesheet" href="./assets/css/figmaview.css">
+
+    <script src="./assets/js/access.js"></script>
+    <script type="module" src="./assets/js/figmaview.js"></script>
+</head>
+
+<body>
+
+    <div class="viewer">
+
+        <!-- TOP TOOLBAR -->
+        <header class="toolbar">
+
+            <div class="toolbar-left">
+
+                <a href="./index.html"
+                   class="back-button"
+                   title="Back to library">
+                    ←
+                </a>
+
+                <div class="document-info">
+                    <div class="document-title" id="documentTitle">
+                        Loading document...
+                    </div>
+
+                    <div class="document-meta" id="documentMeta">
+                        Preparing PDF canvas
+                    </div>
+                </div>
+
+            </div>
+
+            <div class="toolbar-right">
+
+                <div class="page-count" id="pageCount">
+                    0 pages
+                </div>
+
+                <div class="zoom-display">
+                    Grid view · 3 columns
+                </div>
+
+            </div>
+
+        </header>
+
+
+        <!-- WORKSPACE -->
+        <main class="workspace">
+
+            <!-- WORKSPACE BODY -->
+            <div class="workspace-body" id="workspaceBody">
+
+                <!-- THUMBNAIL SIDEBAR -->
+                <aside class="thumbnail-sidebar" id="thumbnailSidebar">
+
+                    <div class="sidebar-header">
+
+                        <div class="sidebar-title">
+                            <span>Pages</span>
+
+                            <span id="thumbnailCount">
+                                0
+                            </span>
+                        </div>
+
+                        <button
+                            type="button"
+                            id="toggleSidebar"
+                            class="sidebar-toggle"
+                            title="Hide pages">
+                            ‹
+                        </button>
+
+                    </div>
+
+                    <div
+                        class="thumbnail-list"
+                        id="thumbnailList">
+
+                    </div>
+
+                </aside>
+
+
+                <!-- MAIN CANVAS AREA -->
+                <section class="canvas-area">
+
+                    <!-- CANVAS TOOLBAR -->
+                    <div class="canvas-toolbar">
+
+                        <div class="canvas-status">
+
+                            <span>CANVAS</span>
+
+                            <span id="renderStatus">
+                                Initializing...
+                            </span>
+
+                        </div>
+
+
+                        <div class="canvas-controls">
+
+                            <button
+                                type="button"
+                                id="zoomOut"
+                                title="Zoom out">
+                                −
+                            </button>
+
+                            <span id="zoomPercentage">
+                                100%
+                            </span>
+
+                            <button
+                                type="button"
+                                id="zoomIn"
+                                title="Zoom in">
+                                +
+                            </button>
+
+                            <button
+                                type="button"
+                                id="resetZoom">
+                                Reset
+                            </button>
+
+                        </div>
+
+                    </div>
+
+
+                    <!-- PDF CANVAS VIEWPORT -->
+                    <div
+                        class="canvas-viewport"
+                        id="canvasViewport">
+
+                        <div
+                            class="pages-grid"
+                            id="pagesGrid">
+
+                            <div
+                                class="loading-message"
+                                id="loadingMessage">
+
+                                <div class="loader"></div>
+
+                                <p>
+                                    Loading PDF document...
+                                </p>
+
+                            </div>
+
+                        </div>
+
+                    </div>
+
+                </section>
+
+            </div>
+
+        </main>
+
+
+        <!-- ERROR MESSAGE -->
+        <div
+            class="error-message"
+            id="errorMessage"
+            hidden>
+        </div>
+
+    </div>
+
+</body>
+</html>
