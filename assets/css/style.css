@@ -1526,3 +1526,25 @@ a {
         font-size: 9px;
     }
 }
+
+
+/* Figma View button */
+.figma-view-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 10px 12px;
+    border-radius: 9px;
+    background: #5146a5;
+    color: #ffffff;
+    text-decoration: none;
+    font-size: 13px;
+    font-weight: 600;
+    text-align: center;
+    transition: background 0.2s ease, transform 0.2s ease;
+}
+
+.figma-view-btn:hover {
+    background: #6557c7;
+    transform: translateY(-1px);
+}
