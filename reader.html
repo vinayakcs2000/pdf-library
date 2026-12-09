@@ -22,6 +22,23 @@
     <div class="reader-title">
         <strong id="documentTitle">Loading PDF...</strong>
         <small id="pageStatus">Preparing document</small>
+
+        <div class="render-progress">
+            <div class="render-progress-info">
+                <span id="renderProgressText">Rendering: 0%</span>
+                <span id="renderPageCounts">
+                    Rendered: 0 | Rendering: 0 | Pending: 0
+                </span>
+            </div>
+
+            <div class="render-progress-track">
+                <div
+                    id="renderProgressBar"
+                    class="render-progress-fill"
+                    style="width: 0%"
+                ></div>
+            </div>
+        </div>
     </div>
 
     <div class="reader-actions">
@@ -132,21 +149,71 @@
                 <button id="zoomIn" class="tool-btn" aria-label="Zoom in">+</button>
             </div>
 
-            <div class="toolbar-group">
-                <button
-                    id="ocrCurrentPageBtn"
-                    class="tool-btn"
-                    type="button"
-                    title="Recognise text on current page"
-                >
-                    OCR Current Page
-                </button>
+            <div class="toolbar-group ocr-toolbar-group">
 
-                <button id="clearOcrBtn">Remove OCR</button>
+                <details class="ocr-dropdown">
+                    <summary class="ocr-dropdown-trigger">
+                        OCR Tools <span class="dropdown-arrow">▾</span>
+                    </summary>
 
-                <button id="refreshOcrBtn">Refresh OCR</button>
+                    <div class="ocr-dropdown-menu">
 
-                <span id="ocrStatus" aria-live="polite"></span>
+                        <button
+                            id="ocrCurrentPageBtn"
+                            class="ocr-menu-btn"
+                            type="button"
+                        >
+                            OCR Current Page
+                        </button>
+
+                        <button
+                            id="ocrAllPagesBtn"
+                            class="ocr-menu-btn"
+                            type="button"
+                        >
+                            OCR All Pages
+                        </button>
+
+                        <button
+                            id="refreshOcrBtn"
+                            class="ocr-menu-btn"
+                            type="button"
+                        >
+                            Refresh Current Page
+                        </button>
+
+                        <button
+                            id="clearOcrBtn"
+                            class="ocr-menu-btn"
+                            type="button"
+                        >
+                            Remove Current Page OCR
+                        </button>
+
+                        <button
+                            id="removeAllOcrBtn"
+                            class="ocr-menu-btn"
+                            type="button"
+                        >
+                            Remove All OCR
+                        </button>
+
+                        <button
+                            id="cancelOcrBtn"
+                            class="ocr-menu-btn ocr-cancel-btn"
+                            type="button"
+                            disabled
+                        >
+                            Cancel OCR
+                        </button>
+
+                    </div>
+                </details>
+
+                <span id="ocrStatus" aria-live="polite">
+                    OCR ready
+                </span>
+
             </div>
 
             <div class="toolbar-group">

@@ -782,9 +782,13 @@ a {
     margin-top: 2px;
 }
 
+
 .search-results {
     margin-top: 20px;
     font-size: 12px;
+    width: 100%;
+    min-width: 0;
+    overflow-x: hidden;
 }
 
 .search-result {
@@ -792,6 +796,8 @@ a {
     flex-direction: column;
     gap: 7px;
     width: 100%;
+    min-width: 0;
+    max-width: 100%;
     padding: 12px;
     margin-bottom: 9px;
     text-align: left;
@@ -799,18 +805,33 @@ a {
     border: 1px solid var(--border);
     border-radius: 9px;
     color: var(--text);
+    overflow: hidden;
 }
 
 .search-result strong {
     color: var(--primary);
     font-size: 12px;
+    display: block;
+    width: 100%;
+    overflow-wrap: anywhere;
+    word-break: break-word;
 }
 
 .search-result span {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
     font-size: 11px;
     line-height: 1.5;
     color: var(--muted);
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    white-space: normal;
 }
+
+
+
 
 .muted {
     color: var(--muted);
@@ -1287,3 +1308,153 @@ a {
     max-width: 150px;
 }
 
+/* =========================================
+   READER RENDERING PROGRESS
+========================================= */
+
+.render-progress {
+    margin-top: 6px;
+    width: 100%;
+    max-width: 420px;
+}
+
+.render-progress-info {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 4px;
+    font-size: 10px;
+    color: var(--muted);
+}
+
+.render-progress-track {
+    height: 4px;
+    width: 100%;
+    overflow: hidden;
+    background: var(--border);
+    border-radius: 10px;
+}
+
+.render-progress-fill {
+    height: 100%;
+    background: var(--primary);
+    border-radius: 10px;
+    transition: width 0.25s ease;
+}
+
+/* =========================================
+   OCR DROPDOWN
+========================================= */
+
+.ocr-dropdown {
+    position: relative;
+}
+
+.ocr-dropdown-trigger {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    background: var(--surface-2);
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    list-style: none;
+    white-space: nowrap;
+}
+
+.ocr-dropdown-trigger::-webkit-details-marker {
+    display: none;
+}
+
+.dropdown-arrow {
+    font-size: 11px;
+}
+
+.ocr-dropdown[open] .ocr-dropdown-trigger {
+    border-color: var(--primary);
+}
+
+.ocr-dropdown-menu {
+    position: absolute;
+    top: calc(100% + 7px);
+    left: 0;
+    z-index: 1000;
+    width: 210px;
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    box-shadow: var(--shadow);
+}
+
+.ocr-menu-btn {
+    width: 100%;
+    padding: 10px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text);
+    text-align: left;
+    font-size: 11px;
+    cursor: pointer;
+}
+
+.ocr-menu-btn:hover:not(:disabled) {
+    background: var(--primary-soft);
+    color: var(--primary);
+}
+
+.ocr-menu-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.ocr-cancel-btn {
+    color: #d9534f;
+    border-top: 1px solid var(--border);
+    border-radius: 0 0 6px 6px;
+}
+
+#ocrStatus {
+    font-size: 10px;
+    color: var(--muted);
+    max-width: 150px;
+    overflow-wrap: anywhere;
+}
+
+/* =========================================
+   RESPONSIVE RENDER PROGRESS & OCR
+========================================= */
+
+@media (max-width: 600px) {
+    .reader-title {
+        min-width: 0;
+    }
+
+    .render-progress {
+        max-width: 100%;
+    }
+
+    .render-progress-info {
+        font-size: 8px;
+        gap: 5px;
+    }
+
+    .ocr-dropdown-menu {
+        left: auto;
+        right: 0;
+    }
+
+    #ocrStatus {
+        max-width: 95px;
+        font-size: 9px;
+    }
+}

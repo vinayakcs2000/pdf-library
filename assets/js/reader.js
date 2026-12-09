@@ -26,10 +26,17 @@ const elements = {
     zoomValue: $("zoomValue"),
     progressBar: $("progressBar"),
     progressText: $("progressText"),
+    renderProgressText: $("renderProgressText"),
+    renderProgressBar: $("renderProgressBar"),
+    renderPageCounts: $("renderPageCounts"),
     searchInput: $("pdfSearch"),
     ocrButton: $("ocrCurrentPageBtn"),
     clearOcrButton: $("clearOcrBtn"),
     refreshOcrButton: $("refreshOcrBtn"),
+    ocrAllButton: $("ocrAllPagesBtn"),
+    removeAllOcrButton: $("removeAllOcrBtn"),
+    cancelOcrButton: $("cancelOcrBtn"),
+    ocrDropdown: document.querySelector(".ocr-dropdown"),
     ocrStatus: $("ocrStatus"),
     searchResults: $("searchResults"),
     download: $("downloadBtn"),
@@ -48,6 +55,8 @@ let viewMode = "continuous";
 
 let pageElements = new Map();
 let searchIndex = [];
+// Tracks pages successfully rendered at least once.
+let renderedPageNumbers = new Set();
 // Main PDF page rendering queue
 let renderQueue = [];
 let activePageRenders = 0;
@@ -114,16 +123,48 @@ async function getOcrPage(pageNumber) {
     });
 }
 
+let ocrStatusRequestId = 0;
+
 async function updateOcrPageStatus(pageNumber) {
+    const requestId = ++ocrStatusRequestId;
+
     try {
         const savedOcr = await getOcrPage(pageNumber);
 
-        elements.ocrStatus.textContent = savedOcr
+        // Ignore outdated requests after the user navigates.
+        if (
+            requestId !== ocrStatusRequestId ||
+            pageNumber !== currentPage
+        ) {
+            return;
+        }
+
+        if (!savedOcr) {
+            elements.ocrStatus.textContent =
+                `OCR not processed: Page ${pageNumber}`;
+            return;
+        }
+
+        const words = savedOcr.words || [];
+
+        const confidence = words.length
+            ? words.reduce(
+                (sum, word) => sum + Number(word.confidence || 0),
+                0
+            ) / words.length
+            : null;
+
+        elements.ocrStatus.textContent = confidence === null
             ? `OCR available: Page ${pageNumber}`
-            : `OCR not yet performed: Page ${pageNumber}`;
+            : `Page ${pageNumber} · OCR confidence: ${Math.round(confidence)}%`;
 
     } catch (error) {
         console.error("OCR status check failed:", error);
+
+        if (requestId === ocrStatusRequestId) {
+            elements.ocrStatus.textContent =
+                "Unable to check OCR status.";
+        }
     }
 }
 
@@ -359,316 +400,516 @@ async function improveLowConfidenceLines(worker, sourceCanvas, lines) {
 }
 
 /* =========================================
-   RUN OCR ON CURRENT PAGE
+   OCR JOB MANAGEMENT
 ========================================= */
 
+let activeOcrJob = null;
+
+function setOcrStatus(message) {
+    if (elements.ocrStatus) {
+        elements.ocrStatus.textContent = message;
+    }
+}
+
+function closeOcrDropdown() {
+    if (elements.ocrDropdown) {
+        elements.ocrDropdown.open = false;
+    }
+}
+
+function setOcrControlsBusy(busy) {
+    [
+        elements.ocrButton,
+        elements.ocrAllButton,
+        elements.clearOcrButton,
+        elements.refreshOcrButton,
+        elements.removeAllOcrButton
+    ].forEach(button => {
+        if (button) button.disabled = busy;
+    });
+
+    if (elements.cancelOcrButton) {
+        elements.cancelOcrButton.disabled = !busy;
+    }
+}
+
+function checkOcrCancellation(job) {
+    if (job.cancelled) {
+        throw new Error("OCR_CANCELLED");
+    }
+}
+
+async function terminateOcrWorker(job) {
+    const worker = job.worker;
+
+    // Set to null first so cancellation and finally
+    // cannot attempt to terminate the same worker twice.
+    job.worker = null;
+
+    if (worker) {
+        try {
+            await worker.terminate();
+        } catch (error) {
+            console.warn("OCR worker termination:", error);
+        }
+    }
+}
 
 
+/* =========================================
+   RECOGNISE ONE PAGE USING A SHARED WORKER
+========================================= */
 
-async function runOcrForCurrentPage() {
-    if (!pdf || !elements.ocrButton) return;
+async function performOcrForPage(pageNumber, worker, job) {
+    checkOcrCancellation(job);
 
-    const pageNumber = currentPage;
+    const page = await pdf.getPage(pageNumber);
 
-    elements.ocrButton.disabled = true;
+    checkOcrCancellation(job);
+
+    const ocrScale = 6;
+
+    const viewport = page.getViewport({
+        scale: ocrScale
+    });
+
+    const canvas = document.createElement("canvas");
+
+    canvas.width = Math.ceil(viewport.width);
+    canvas.height = Math.ceil(viewport.height);
+
+    const context = canvas.getContext("2d");
+
+    if (!context) {
+        throw new Error("Could not create OCR canvas context.");
+    }
+
+    await page.render({
+        canvasContext: context,
+        viewport
+    }).promise;
+
+    checkOcrCancellation(job);
+
+    await worker.setParameters({
+        tessedit_pageseg_mode: "3",
+        preserve_interword_spaces: "1"
+    });
+
+    checkOcrCancellation(job);
+
+    const result = await worker.recognize(
+        canvas,
+        {},
+        { blocks: true }
+    );
+
+    checkOcrCancellation(job);
+
+    const recognisedLines = (result.data.blocks || [])
+        .flatMap(block =>
+            (block.paragraphs || []).flatMap(paragraph =>
+                paragraph.lines || []
+            )
+        );
+
+    let lines = recognisedLines
+        .map(line => {
+            const lineWords = (line.words || [])
+                .filter(word =>
+                    word.text?.trim() && word.bbox
+                )
+                .map(word => ({
+                    text: word.text.trim(),
+                    x0: word.bbox.x0,
+                    y0: word.bbox.y0,
+                    x1: word.bbox.x1,
+                    y1: word.bbox.y1,
+                    confidence: word.confidence
+                }))
+                .sort((a, b) => a.x0 - b.x0);
+
+            if (!lineWords.length) return null;
+
+            return {
+                x0: Math.min(...lineWords.map(word => word.x0)),
+                y0: Math.min(...lineWords.map(word => word.y0)),
+                x1: Math.max(...lineWords.map(word => word.x1)),
+                y1: Math.max(...lineWords.map(word => word.y1)),
+                words: lineWords
+            };
+        })
+        .filter(Boolean)
+        .sort((a, b) => a.y0 - b.y0);
+
+    checkOcrCancellation(job);
+
+    lines = await improveLowConfidenceLines(
+        worker,
+        canvas,
+        lines
+    );
+
+    checkOcrCancellation(job);
+
+    const words = lines.flatMap(line => line.words);
+
+    if (!words.length) {
+        return {
+            pageNumber,
+            words: [],
+            saved: false
+        };
+    }
+
+    const ocrData = await saveOcrPage(
+        pageNumber,
+        canvas.width,
+        canvas.height,
+        words,
+        lines
+    );
+
+    checkOcrCancellation(job);
+
+    // Display OCR immediately if this page is currently rendered.
+    displayOcrText(pageNumber, ocrData);
+
+    return {
+        pageNumber,
+        words,
+        saved: true,
+        confidence: words.reduce(
+            (sum, word) => sum + Number(word.confidence || 0),
+            0
+        ) / words.length
+    };
+}
+
+
+/* =========================================
+   RUN OCR JOB
+========================================= */
+
+async function runOcrJob(mode, targetPage = currentPage) {
+    if (!pdf || activeOcrJob) return;
+
+    const job = {
+        cancelled: false,
+        worker: null
+    };
+
+    activeOcrJob = job;
+
+    setOcrControlsBusy(true);
+    closeOcrDropdown();
+
+    let completed = 0;
+    let skipped = 0;
+    let failed = 0;
 
     try {
-        elements.ocrStatus.textContent = "Checking saved OCR...";
-
-        const savedOcr = await getOcrPage(pageNumber);
-
-        if (savedOcr) {
-            displayOcrText(pageNumber, savedOcr);
-            await buildSearchIndex();
-
-            elements.ocrStatus.textContent = "OCR already available";
-            return;
-        }
-
-        elements.ocrStatus.textContent = "Loading OCR library...";
+        setOcrStatus("Loading OCR library...");
 
         const { createWorker } = await import(
             "https://cdn.jsdelivr.net/npm/tesseract.js@6/+esm"
         );
 
-        const worker = await createWorker("eng");
+        checkOcrCancellation(job);
 
-        try {
-            await worker.setParameters({
-                tessedit_pageseg_mode: "3",
-                preserve_interword_spaces: "1"
-            });
+        // One worker is reused sequentially for every page.
+        job.worker = await createWorker("eng");
 
-            elements.ocrStatus.textContent =
-                "Preparing high-resolution page...";
+        checkOcrCancellation(job);
 
-            const page = await pdf.getPage(pageNumber);
+        await job.worker.setParameters({
+            tessedit_pageseg_mode: "3",
+            preserve_interword_spaces: "1"
+        });
 
-            const ocrScale = 6;
+        const pages = mode === "all"
+            ? Array.from(
+                { length: pdf.numPages },
+                (_, index) => index + 1
+            )
+            : [targetPage];
 
-            const viewport = page.getViewport({
-                scale: ocrScale
-            });
+        for (const pageNumber of pages) {
+            checkOcrCancellation(job);
 
-            const canvas = document.createElement("canvas");
+            // Do not overwrite existing OCR during OCR All.
+            if (mode === "all") {
+                const existing = await getOcrPage(pageNumber);
 
-            canvas.width = Math.ceil(viewport.width);
-            canvas.height = Math.ceil(viewport.height);
+                checkOcrCancellation(job);
 
-            const context = canvas.getContext("2d");
-
-            if (!context) {
-                throw new Error("Could not create OCR canvas context.");
+                if (existing) {
+                    skipped++;
+                    continue;
+                }
             }
 
-            await page.render({
-                canvasContext: context,
-                viewport
-            }).promise;
+            if (mode === "single" || mode === "refresh") {
+                setOcrStatus(`Preparing OCR for page ${pageNumber}...`);
+            } else {
+                setOcrStatus(
+                    `OCR processing: ${pageNumber} of ${pdf.numPages}...`
+                );
+            }
 
-            elements.ocrStatus.textContent = "First OCR pass...";
-
-            const result = await worker.recognize(
-                canvas,
-                {},
-                { blocks: true }
-            );
-
-            const recognisedLines = (result.data.blocks || [])
-                .flatMap(block =>
-                    (block.paragraphs || []).flatMap(paragraph =>
-                        paragraph.lines || []
-                    )
+            try {
+                const result = await performOcrForPage(
+                    pageNumber,
+                    job.worker,
+                    job
                 );
 
-            let lines = recognisedLines
-                .map(line => {
-                    const lineWords = (line.words || [])
-                        .filter(word =>
-                            word.text?.trim() && word.bbox
-                        )
-                        .map(word => ({
-                            text: word.text.trim(),
-                            x0: word.bbox.x0,
-                            y0: word.bbox.y0,
-                            x1: word.bbox.x1,
-                            y1: word.bbox.y1,
-                            confidence: word.confidence
-                        }))
-                        .sort((a, b) => a.x0 - b.x0);
+                checkOcrCancellation(job);
 
-                    if (!lineWords.length) return null;
+                if (result.saved) {
+                    completed++;
+                } else {
+                    failed++;
+                }
 
-                    return {
-                        x0: Math.min(...lineWords.map(word => word.x0)),
-                        y0: Math.min(...lineWords.map(word => word.y0)),
-                        x1: Math.max(...lineWords.map(word => word.x1)),
-                        y1: Math.max(...lineWords.map(word => word.y1)),
-                        words: lineWords
-                    };
-                })
-                .filter(Boolean)
-                .sort((a, b) => a.y0 - b.y0);
+            } catch (error) {
+                if (job.cancelled || error.message === "OCR_CANCELLED") {
+                    throw error;
+                }
 
-            // Second OCR pass: retry only low-confidence lines.
-            elements.ocrStatus.textContent =
-                "Improving low-confidence text...";
+                console.error(
+                    `OCR failed on page ${pageNumber}:`,
+                    error
+                );
 
-            lines = await improveLowConfidenceLines(
-                worker,
-                canvas,
-                lines
-            );
-
-            // Rebuild the flat word array using the final line results.
-            const words = lines.flatMap(line => line.words);
-
-            const finalText = lines
-                .map(line =>
-                    line.words.map(word => word.text).join(" ")
-                )
-                .join("\n");
-
-            const averageWordConfidence = words.length
-                ? words.reduce(
-                    (sum, word) => sum + word.confidence,
-                    0
-                ) / words.length
-                : 0;
-
-            console.log("Final OCR recognised text:", finalText);
-            console.log(
-                "First pass OCR confidence:",
-                result.data.confidence
-            );
-            console.log(
-                "Final average word confidence:",
-                Math.round(averageWordConfidence)
-            );
-            console.log("Final OCR lines:", lines);
-
-            const lowConfidenceWords = words.filter(
-                word => word.confidence < 75
-            );
-
-            console.log(
-                "Remaining low confidence words:",
-                lowConfidenceWords.length
-            );
-
-            console.table(
-                lowConfidenceWords.map(word => ({
-                    text: word.text,
-                    confidence: Math.round(word.confidence),
-                    x: Math.round(word.x0),
-                    y: Math.round(word.y0)
-                }))
-            );
-
-            if (!words.length) {
-                elements.ocrStatus.textContent =
-                    "No text detected on this page.";
-
-                return;
+                failed++;
             }
+        }
 
-            const ocrData = await saveOcrPage(
-                pageNumber,
-                canvas.width,
-                canvas.height,
-                words,
-                lines
+        checkOcrCancellation(job);
+
+        // Rebuild the search index once after processing all pages.
+        await buildSearchIndex();
+
+        if (mode === "all") {
+            setOcrStatus(
+                `OCR finished: ${completed} processed, ${skipped} already available, ${failed} without text or failed.`
             );
-
-            displayOcrText(pageNumber, ocrData);
-
-            await buildSearchIndex();
-
-            elements.ocrStatus.textContent =
-                `OCR complete: ${words.length} words`;
-
-        } finally {
-            await worker.terminate();
+        } else if (completed > 0) {
+            await updateOcrPageStatus(targetPage);
+        } else if (failed > 0) {
+            setOcrStatus(`No text detected on page ${targetPage}.`);
+        } else {
+            await updateOcrPageStatus(targetPage);
         }
 
     } catch (error) {
-        console.error("OCR failed:", error);
-
-        elements.ocrStatus.textContent =
-            "OCR failed. Please try again.";
+        if (job.cancelled || error.message === "OCR_CANCELLED") {
+            setOcrStatus(
+                `OCR cancelled. ${completed} page(s) completed.`
+            );
+        } else {
+            console.error("OCR job failed:", error);
+            setOcrStatus("OCR failed. Please try again.");
+        }
 
     } finally {
-        elements.ocrButton.disabled = false;
+        await terminateOcrWorker(job);
+
+        if (activeOcrJob === job) {
+            activeOcrJob = null;
+        }
+
+        setOcrControlsBusy(false);
     }
 }
 
 
-
-
-// OCR button event listener.
-elements.ocrButton?.addEventListener(
-    "click",
-    runOcrForCurrentPage
-);
-
-
 /* =========================================
-   REMOVE AND REFRESH OCR
+   OCR BUTTON ACTIONS
 ========================================= */
 
-/* =========================================
-   REMOVE AND REFRESH OCR
-========================================= */
+async function runOcrForCurrentPage() {
+    return runOcrJob("single", currentPage);
+}
 
-// Remove OCR data from the currently selected page.
-async function removeOcrForCurrentPage() {
+async function runOcrForAllPages() {
+    return runOcrJob("all");
+}
+
+async function refreshOcrForCurrentPage() {
+    if (!pdf || activeOcrJob) return;
+
     const pageNumber = currentPage;
 
-    if (!pdf) return;
-
-    elements.clearOcrButton.disabled = true;
-    elements.refreshOcrButton.disabled = true;
-
     try {
-        elements.ocrStatus.textContent =
-            `Removing OCR from page ${pageNumber}...`;
+        setOcrStatus(`Refreshing OCR for page ${pageNumber}...`);
 
-        // Delete saved OCR data.
         await deleteOcrPage(pageNumber);
 
-        // Remove visible OCR overlay.
         const pageData = pageElements.get(pageNumber);
 
         pageData?.textLayer
             .querySelectorAll(".ocr-line")
             .forEach(line => line.remove());
 
-        // Rebuild search index without the deleted OCR data.
+        await buildSearchIndex();
+
+        return runOcrJob("refresh", pageNumber);
+
+    } catch (error) {
+        console.error("OCR refresh failed:", error);
+        setOcrStatus("Unable to refresh OCR.");
+    }
+}
+
+
+/* =========================================
+   REMOVE OCR FROM CURRENT PAGE
+========================================= */
+
+async function removeOcrForCurrentPage() {
+    if (!pdf || activeOcrJob) return;
+
+    const pageNumber = currentPage;
+
+    try {
+        setOcrControlsBusy(true);
+        closeOcrDropdown();
+
+        setOcrStatus(`Removing OCR from page ${pageNumber}...`);
+
+        await deleteOcrPage(pageNumber);
+
+        const pageData = pageElements.get(pageNumber);
+
+        pageData?.textLayer
+            .querySelectorAll(".ocr-line")
+            .forEach(line => line.remove());
+
         await buildSearchIndex();
 
         if (currentQuery) {
             applySearchHighlights(currentQuery);
         }
 
-        elements.ocrStatus.textContent =
-            `OCR removed from page ${pageNumber}`;
+        await updateOcrPageStatus(pageNumber);
 
     } catch (error) {
         console.error("OCR removal failed:", error);
-
-        elements.ocrStatus.textContent =
-            "Unable to remove OCR data.";
+        setOcrStatus("Unable to remove OCR data.");
 
     } finally {
-        elements.clearOcrButton.disabled = false;
-        elements.refreshOcrButton.disabled = false;
+        setOcrControlsBusy(false);
     }
 }
 
 
-// Delete old OCR and recognise the page again.
-async function refreshOcrForCurrentPage() {
-    const pageNumber = currentPage;
+/* =========================================
+   REMOVE ALL OCR FOR THIS DOCUMENT
+========================================= */
 
-    if (!pdf) return;
+async function deleteAllOcrPages() {
+    const database = await openOcrDatabase();
 
-    elements.clearOcrButton.disabled = true;
-    elements.refreshOcrButton.disabled = true;
+    return new Promise((resolve, reject) => {
+        const transaction = database.transaction(
+            OCR_STORE_NAME,
+            "readwrite"
+        );
+
+        const store = transaction.objectStore(OCR_STORE_NAME);
+        const request = store.openCursor();
+
+        request.onsuccess = () => {
+            const cursor = request.result;
+
+            if (!cursor) return;
+
+            // Delete only records belonging to this document.
+            if (cursor.value.documentId === documentId) {
+                cursor.delete();
+            }
+
+            cursor.continue();
+        };
+
+        transaction.oncomplete = () => resolve(true);
+        transaction.onerror = () => reject(transaction.error);
+        transaction.onabort = () => reject(transaction.error);
+    });
+}
+
+async function removeAllOcrForDocument() {
+    if (!pdf || activeOcrJob) return;
 
     try {
-        elements.ocrStatus.textContent =
-            `Refreshing OCR for page ${pageNumber}...`;
+        setOcrControlsBusy(true);
+        closeOcrDropdown();
 
-        // Remove existing saved OCR.
-        await deleteOcrPage(pageNumber);
+        setOcrStatus("Removing all OCR for this document...");
 
-        // Remove the previous OCR overlay.
-        const pageData = pageElements.get(pageNumber);
+        await deleteAllOcrPages();
 
-        pageData?.textLayer
-            .querySelectorAll(".ocr-line")
-            .forEach(line => line.remove());
+        // Remove visible OCR overlays from all currently loaded pages.
+        pageElements.forEach(pageData => {
+            pageData.textLayer
+                .querySelectorAll(".ocr-line")
+                .forEach(line => line.remove());
+        });
 
-        // Update search index before running new OCR.
         await buildSearchIndex();
 
-        // Run OCR again. The old record no longer exists.
-        await runOcrForCurrentPage();
+        if (currentQuery) {
+            applySearchHighlights(currentQuery);
+        }
+
+        await updateOcrPageStatus(currentPage);
+
+        setOcrStatus("All OCR data removed for this document.");
 
     } catch (error) {
-        console.error("OCR refresh failed:", error);
-
-        elements.ocrStatus.textContent =
-            "Unable to refresh OCR.";
+        console.error("Remove all OCR failed:", error);
+        setOcrStatus("Unable to remove all OCR data.");
 
     } finally {
-        elements.clearOcrButton.disabled = false;
-        elements.refreshOcrButton.disabled = false;
+        setOcrControlsBusy(false);
     }
 }
 
 
-// Register button events.
+/* =========================================
+   CANCEL OCR
+========================================= */
+
+async function cancelOcr() {
+    const job = activeOcrJob;
+
+    if (!job) return;
+
+    job.cancelled = true;
+
+    setOcrStatus("Cancelling OCR...");
+
+    // Terminating the worker interrupts an active recognition operation.
+    await terminateOcrWorker(job);
+}
+
+
+/* =========================================
+   REGISTER OCR EVENTS
+========================================= */
+
+elements.ocrButton?.addEventListener(
+    "click",
+    runOcrForCurrentPage
+);
+
+elements.ocrAllButton?.addEventListener(
+    "click",
+    runOcrForAllPages
+);
+
 elements.clearOcrButton?.addEventListener(
     "click",
     removeOcrForCurrentPage
@@ -677,6 +918,16 @@ elements.clearOcrButton?.addEventListener(
 elements.refreshOcrButton?.addEventListener(
     "click",
     refreshOcrForCurrentPage
+);
+
+elements.removeAllOcrButton?.addEventListener(
+    "click",
+    removeAllOcrForDocument
+);
+
+elements.cancelOcrButton?.addEventListener(
+    "click",
+    cancelOcr
 );
 
 
@@ -1317,6 +1568,54 @@ function removeQueuedPage(pageNumber) {
 
 
 /* =========================================
+   PDF RENDERING PROGRESS
+========================================= */
+
+function updateRenderProgress() {
+    if (!pdf) return;
+
+    const totalPages = pdf.numPages;
+    const rendered = renderedPageNumbers.size;
+
+    // Count pages currently rendering for the first time.
+    const currentlyRendering = [];
+
+    pageElements.forEach((pageData, pageNumber) => {
+        if (
+            pageData.rendering &&
+            !renderedPageNumbers.has(pageNumber)
+        ) {
+            currentlyRendering.push(pageNumber);
+        }
+    });
+
+    const renderingCount = currentlyRendering.length;
+
+    const pending = Math.max(
+        0,
+        totalPages - rendered - renderingCount
+    );
+
+    const percent = totalPages
+        ? Math.round((rendered / totalPages) * 100)
+        : 0;
+
+    if (elements.renderProgressBar) {
+        elements.renderProgressBar.style.width = `${percent}%`;
+    }
+
+    if (elements.renderProgressText) {
+        elements.renderProgressText.textContent =
+            `Rendered: ${percent}%`;
+    }
+
+    if (elements.renderPageCounts) {
+        elements.renderPageCounts.textContent =
+            `Rendered: ${rendered} | Rendering: ${renderingCount} | Pending: ${pending}`;
+    }
+}
+
+/* =========================================
    RENDER ONE PDF PAGE
 ========================================= */
 
@@ -1328,6 +1627,8 @@ async function renderPage(pageNumber) {
     }
 
     pageData.rendering = true;
+
+    updateRenderProgress();
 
     try {
         const page = await pdf.getPage(pageNumber);
@@ -1398,6 +1699,12 @@ async function renderPage(pageNumber) {
 
         pageData.rendered = true;
 
+        // Record this page only once.
+        // Re-rendering after zoom or resize won't increase the count.
+        renderedPageNumbers.add(pageNumber);
+
+        updateRenderProgress();
+
         if (currentQuery) {
             applySearchHighlights(currentQuery);
         }
@@ -1414,6 +1721,8 @@ async function renderPage(pageNumber) {
         if (pageData.pendingRelease) {
             releasePage(pageData);
         }
+
+        updateRenderProgress();
     }
 }
 
@@ -2209,7 +2518,12 @@ async function initialize() {
 
         pdf = await loadingTask.promise;
 
+        // Reset rendering progress for the newly opened document.
+        renderedPageNumbers.clear();
+
         elements.totalPages.textContent = `/ ${pdf.numPages}`;
+
+        updateRenderProgress();
         elements.pageInput.max = pdf.numPages;
 
         elements.loading.textContent =
