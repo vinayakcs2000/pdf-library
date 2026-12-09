@@ -74,14 +74,6 @@
                             </span>
                         </div>
 
-                        <button
-                            type="button"
-                            id="toggleSidebar"
-                            class="sidebar-toggle"
-                            title="Hide pages">
-                            ‹
-                        </button>
-
                     </div>
 
                     <div
@@ -98,6 +90,15 @@
 
                     <!-- CANVAS TOOLBAR -->
                     <div class="canvas-toolbar">
+                        <button
+                            type="button"
+                            id="toggleSidebar"
+                            class="sidebar-toggle"
+                            title="Hide page thumbnails"
+                            aria-label="Hide page thumbnails"
+                        >
+                            ‹
+                        </button>
 
                         <div class="canvas-status">
 
@@ -111,31 +112,27 @@
 
 
                         <div class="canvas-controls">
+                            <button type="button" id="fitAll">Fit All</button>
+                            <button type="button" id="fitWidth">Fit Width</button>
 
-                            <button
-                                type="button"
-                                id="zoomOut"
-                                title="Zoom out">
-                                −
-                            </button>
+                            <select id="gridColumns" title="Grid columns">
+                                <option value="auto">Auto</option>
+                                <option value="1">1 Column</option>
+                                <option value="2">2 Columns</option>
+                                <option value="3" selected>3 Columns</option>
+                                <option value="4">4 Columns</option>
+                                <option value="5">5 Columns</option>
+                                <option value="6">6 Columns</option>
+                                <option value="7">7 Columns</option>
+                                <option value="8">8 Columns</option>
+                                <option value="9">9 Columns</option>
+                                <option value="10">10 Columns</option>
+                            </select>
 
-                            <span id="zoomPercentage">
-                                100%
-                            </span>
-
-                            <button
-                                type="button"
-                                id="zoomIn"
-                                title="Zoom in">
-                                +
-                            </button>
-
-                            <button
-                                type="button"
-                                id="resetZoom">
-                                Reset
-                            </button>
-
+                            <button type="button" id="zoomOut" title="Zoom out">−</button>
+                            <span id="zoomPercentage">100%</span>
+                            <button type="button" id="zoomIn" title="Zoom in">+</button>
+                            <button type="button" id="resetZoom">Reset</button>
                         </div>
 
                     </div>

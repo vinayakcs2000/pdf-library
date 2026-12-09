@@ -541,3 +541,24 @@ body {
         gap: 6px;
     }
 }
+
+/* Fit and grid controls */
+
+.canvas-controls select {
+    height: 27px;
+    padding: 0 8px;
+    border: 1px solid #505050;
+    border-radius: 4px;
+    background: #383838;
+    color: #ffffff;
+    cursor: pointer;
+    font-size: 12px;
+}
+
+.canvas-controls select:hover {
+    background: #505050;
+}
+
+.canvas-controls select:focus {
+    outline: 1px solid #888888;
+}

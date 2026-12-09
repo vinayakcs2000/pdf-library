@@ -20,7 +20,10 @@ const elements = {
     thumbnailList: document.getElementById("thumbnailList"),
     thumbnailCount: document.getElementById("thumbnailCount"),
     toggleSidebar: document.getElementById("toggleSidebar"),
-    workspaceBody: document.getElementById("workspaceBody")
+    workspaceBody: document.getElementById("workspaceBody"),
+    fitAll: document.getElementById("fitAll"),
+    fitWidth: document.getElementById("fitWidth"),
+    gridColumns: document.getElementById("gridColumns"),
 };
 
 const MAX_CONCURRENT_RENDERS = 2;
@@ -137,6 +140,109 @@ function resetCanvasZoom() {
     updateCanvasTransform();
 }
 
+function fitCanvas(mode) {
+    const viewport = elements.canvasViewport;
+    const grid = elements.pagesGrid;
+
+    if (!viewport || !grid || !grid.children.length) {
+        return;
+    }
+
+    // Available viewport dimensions, excluding padding.
+    const styles = window.getComputedStyle(viewport);
+
+    const paddingLeft = parseFloat(styles.paddingLeft) || 0;
+    const paddingRight = parseFloat(styles.paddingRight) || 0;
+    const paddingTop = parseFloat(styles.paddingTop) || 0;
+    const paddingBottom = parseFloat(styles.paddingBottom) || 0;
+
+    const availableWidth =
+        viewport.clientWidth - paddingLeft - paddingRight;
+
+    const availableHeight =
+        viewport.clientHeight - paddingTop - paddingBottom;
+
+    // offsetWidth and offsetHeight are not affected by CSS transforms.
+    const gridWidth = grid.offsetWidth;
+    const gridHeight = grid.offsetHeight;
+
+    if (
+        !availableWidth ||
+        !availableHeight ||
+        !gridWidth ||
+        !gridHeight
+    ) {
+        return;
+    }
+
+    let newScale;
+
+    if (mode === "width") {
+        newScale = availableWidth / gridWidth;
+    } else {
+        const widthScale = availableWidth / gridWidth;
+        const heightScale = availableHeight / gridHeight;
+
+        newScale = Math.min(widthScale, heightScale);
+    }
+
+    // Respect the existing zoom limits.
+    newScale = Math.max(
+        MIN_ZOOM,
+        Math.min(MAX_ZOOM, newScale)
+    );
+
+    // Find the grid's original position, accounting for its
+    // current translation.
+    const viewportRect = viewport.getBoundingClientRect();
+    const gridRect = grid.getBoundingClientRect();
+
+    const originalLeft =
+        gridRect.left - viewportRect.left - canvasTranslateX;
+
+    const originalTop =
+        gridRect.top - viewportRect.top - canvasTranslateY;
+
+    // Centre Fit All; align Fit Width to the top-left content area.
+    let targetLeft = paddingLeft;
+    let targetTop = paddingTop;
+
+    if (mode === "all") {
+        targetLeft += Math.max(
+            0,
+            (availableWidth - gridWidth * newScale) / 2
+        );
+
+        targetTop += Math.max(
+            0,
+            (availableHeight - gridHeight * newScale) / 2
+        );
+    }
+
+    canvasScale = newScale;
+
+    canvasTranslateX = targetLeft - originalLeft;
+    canvasTranslateY = targetTop - originalTop;
+
+    updateCanvasTransform();
+}
+
+function updateGridColumns(value) {
+    if (value === "auto") {
+        // Restore responsive CSS grid rules.
+        elements.pagesGrid.style.gridTemplateColumns = "";
+    } else {
+        const columns = Number(value);
+
+        if (columns >= 1 && columns <= 10) {
+            elements.pagesGrid.style.gridTemplateColumns =
+                `repeat(${columns}, minmax(0, 1fr))`;
+        }
+    }
+
+    updateCanvasTransform();
+}
+
 
 /* --------------------------------------------------
    Mouse wheel zoom
@@ -171,6 +277,18 @@ elements.zoomOut.addEventListener("click", () => {
     zoomAtViewportCenter(canvasScale / ZOOM_STEP);
 });
 
+elements.fitAll.addEventListener("click", () => {
+    fitCanvas("all");
+});
+
+elements.fitWidth.addEventListener("click", () => {
+    fitCanvas("width");
+});
+
+elements.gridColumns.addEventListener("change", (event) => {
+    updateGridColumns(event.target.value);
+});
+
 elements.resetZoom.addEventListener("click", resetCanvasZoom);
 
 
@@ -179,16 +297,26 @@ elements.resetZoom.addEventListener("click", resetCanvasZoom);
 -------------------------------------------------- */
 
 elements.toggleSidebar.addEventListener("click", () => {
-    elements.workspaceBody.classList.toggle("sidebar-collapsed");
 
     const isCollapsed =
-        elements.workspaceBody.classList.contains("sidebar-collapsed");
+        elements.workspaceBody.classList.toggle("sidebar-collapsed");
 
-    elements.toggleSidebar.textContent =
-        isCollapsed ? "Show pages" : "Hide pages";
+    if (isCollapsed) {
+        elements.toggleSidebar.textContent = "›";
+        elements.toggleSidebar.title = "Show page thumbnails";
+        elements.toggleSidebar.setAttribute(
+            "aria-label",
+            "Show page thumbnails"
+        );
+    } else {
+        elements.toggleSidebar.textContent = "‹";
+        elements.toggleSidebar.title = "Hide page thumbnails";
+        elements.toggleSidebar.setAttribute(
+            "aria-label",
+            "Hide page thumbnails"
+        );
+    }
 
-    elements.toggleSidebar.title =
-        isCollapsed ? "Show page thumbnails" : "Hide page thumbnails";
 });
 
 
