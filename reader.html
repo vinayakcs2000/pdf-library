@@ -77,8 +77,33 @@
         <!-- Page thumbnails -->
         <section class="sidebar-panel" id="pagesPanel">
             <h3>Page thumbnails</h3>
-            <p class="muted" id="thumbnailStatus">Preparing page previews...</p>
-            <div id="thumbnailList" class="thumbnail-list"></div>
+
+            <p class="muted" id="thumbnailStatus">
+                Preparing page previews...
+            </p>
+
+            <div class="thumbnail-view-controls">
+                <button
+                    id="thumbnailListViewBtn"
+                    class="thumbnail-view-btn active"
+                    type="button"
+                >
+                    ☰ List
+                </button>
+
+                <button
+                    id="thumbnailGridViewBtn"
+                    class="thumbnail-view-btn"
+                    type="button"
+                >
+                    ▦ Mini Map
+                </button>
+            </div>
+
+            <div
+                id="thumbnailList"
+                class="thumbnail-list thumbnail-list-view"
+            ></div>
         </section>
 
         <!-- Bookmarks -->

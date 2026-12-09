@@ -42,6 +42,8 @@ const elements = {
     download: $("downloadBtn"),
     thumbnailList: $("thumbnailList"),
     thumbnailStatus: $("thumbnailStatus"),
+    thumbnailListViewBtn: $("thumbnailListViewBtn"),
+    thumbnailGridViewBtn: $("thumbnailGridViewBtn"),
     bookmarkList: $("bookmarkList"),
     viewMode: $("viewMode"),
     fitMode: $("fitMode")
@@ -69,6 +71,12 @@ let thumbnailObserver = null;
 let resizeTimer = null;
 let rendering = false;
 let currentQuery = "";
+
+// Background rendering runs only when the main queue is idle.
+let backgroundRenderTimer = null;
+let backgroundRenderAttemptedPages = new Set();
+
+const BACKGROUND_RENDER_DELAY = 500;
 
 /* =========================================
    OCR STORAGE - INDEXEDDB
@@ -1513,6 +1521,12 @@ function queuePageRender(pageNumber) {
         return;
     }
 
+    // A new page request takes priority over background rendering.
+    if (backgroundRenderTimer !== null) {
+        clearTimeout(backgroundRenderTimer);
+        backgroundRenderTimer = null;
+    }
+
     renderQueue.push({ pageNumber });
 
     processRenderQueue();
@@ -1531,7 +1545,6 @@ function processRenderQueue() {
         );
 
         const next = renderQueue.shift();
-
         const pageData = pageElements.get(next.pageNumber);
 
         if (
@@ -1554,11 +1567,87 @@ function processRenderQueue() {
             .finally(() => {
                 activePageRenders--;
 
+                // Continue processing normal queued pages first.
                 processRenderQueue();
             });
     }
+
+    // Start background work only when absolutely nothing is queued
+    // or currently rendering.
+    if (
+        activePageRenders === 0 &&
+        renderQueue.length === 0
+    ) {
+        scheduleBackgroundRender();
+    }
 }
 
+function scheduleBackgroundRender() {
+    if (
+        !pdf ||
+        rendering ||
+        activePageRenders > 0 ||
+        renderQueue.length > 0 ||
+        backgroundRenderTimer !== null
+    ) {
+        return;
+    }
+
+    backgroundRenderTimer = setTimeout(() => {
+        backgroundRenderTimer = null;
+
+        // Check again because a visible page may have entered
+        // the queue during the waiting period.
+        if (
+            !pdf ||
+            rendering ||
+            activePageRenders > 0 ||
+            renderQueue.length > 0
+        ) {
+            return;
+        }
+
+        const candidates = [];
+
+        pageElements.forEach((pageData, pageNumber) => {
+            if (
+                !pageData ||
+                pageData.rendered ||
+                pageData.rendering ||
+                renderedPageNumbers.has(pageNumber) ||
+                backgroundRenderAttemptedPages.has(pageNumber)
+            ) {
+                return;
+            }
+
+            candidates.push(pageNumber);
+        });
+
+        if (candidates.length === 0) {
+            return;
+        }
+
+        // Start with the page closest to the user's current page.
+        candidates.sort((a, b) =>
+            Math.abs(a - currentPage) -
+            Math.abs(b - currentPage)
+        );
+
+        const nextPage = candidates[0];
+        const pageData = pageElements.get(nextPage);
+
+        if (!pageData) return;
+
+        // Do not retain the canvas if this page remains off-screen.
+        pageData.pendingRelease = true;
+
+        // Prevent repeatedly trying a page that fails to render.
+        backgroundRenderAttemptedPages.add(nextPage);
+
+        queuePageRender(nextPage);
+
+    }, BACKGROUND_RENDER_DELAY);
+}
 
 function removeQueuedPage(pageNumber) {
     renderQueue = renderQueue.filter(
@@ -1737,6 +1826,13 @@ async function renderAllPages() {
     rendering = true;
     renderQueue = [];
 
+    if (backgroundRenderTimer !== null) {
+        clearTimeout(backgroundRenderTimer);
+        backgroundRenderTimer = null;
+    }
+
+    backgroundRenderAttemptedPages.clear();
+
     try {
         elements.pages.replaceChildren();
         pageElements.clear();
@@ -1778,8 +1874,18 @@ async function renderAllPages() {
 
         applyViewMode();
 
-        // Render the page the user is currently viewing first.
-        await renderPage(currentPage);
+        // Render the current page first while respecting
+        // the maximum concurrent rendering limit.
+        activePageRenders++;
+
+        try {
+            await renderPage(currentPage);
+
+        } finally {
+            activePageRenders--;
+
+            processRenderQueue();
+        }
 
     } catch (error) {
         console.error("Page rendering failed:", error);
@@ -1912,7 +2018,12 @@ function observePages() {
             if (!pageData) return;
 
             if (entry.isIntersecting) {
+                // The user may now need this page.
+                // Keep its canvas instead of releasing it.
+                pageData.pendingRelease = false;
+
                 queuePageRender(pageNumber);
+
             } else {
                 removeQueuedPage(pageNumber);
                 releasePage(pageData);
@@ -2196,6 +2307,52 @@ $("clearSearchBtn").addEventListener("click", () => {
 /* =========================================
    LAZY PAGE THUMBNAILS
 ========================================= */
+
+function setThumbnailView(view) {
+    const isGrid = view === "grid";
+
+    elements.thumbnailList.classList.toggle(
+        "thumbnail-grid-view",
+        isGrid
+    );
+
+    elements.thumbnailList.classList.toggle(
+        "thumbnail-list-view",
+        !isGrid
+    );
+
+    elements.thumbnailListViewBtn?.classList.toggle(
+        "active",
+        !isGrid
+    );
+
+    elements.thumbnailGridViewBtn?.classList.toggle(
+        "active",
+        isGrid
+    );
+
+    elements.thumbnailListViewBtn?.setAttribute(
+        "aria-pressed",
+        String(!isGrid)
+    );
+
+    elements.thumbnailGridViewBtn?.setAttribute(
+        "aria-pressed",
+        String(isGrid)
+    );
+}
+
+// Attach thumbnail view controls
+elements.thumbnailListViewBtn?.addEventListener("click", () => {
+    setThumbnailView("list");
+});
+
+elements.thumbnailGridViewBtn?.addEventListener("click", () => {
+    setThumbnailView("grid");
+});
+
+// Default view
+setThumbnailView("list");
 
 async function buildThumbnails() {
     elements.thumbnailStatus.textContent =
