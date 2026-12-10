@@ -216,6 +216,12 @@
                   >
                     <h3>Presentation Transitions</h3>
 
+                    <label for="pageDisplayMode">Page Display Mode</label>
+                    <select id="pageDisplayMode">
+                    <option value="single" selected>Single Page</option>
+                    <option value="spread">Two-Page Spread</option>
+                    </select>
+
                     <label for="transitionEffect">Effect</label>
                     <select id="transitionEffect">
                       <option value="fade" selected>Fade</option>
@@ -234,13 +240,15 @@
                       <option value="1.2">1.2 seconds</option>
                     </select>
 
-                    <label for="transitionDirection">Direction</label>
-                    <select id="transitionDirection">
-                      <option value="left" selected>Left</option>
-                      <option value="right">Right</option>
-                      <option value="up">Up</option>
-                      <option value="down">Down</option>
-                    </select>
+                    <div id="transitionDirectionGroup">
+                        <label for="transitionDirection">Direction</label>
+                        <select id="transitionDirection">
+                            <option value="left" selected>Left</option>
+                            <option value="right">Right</option>
+                            <option value="up">Up</option>
+                            <option value="down">Down</option>
+                        </select>
+                    </div>
 
                     <button
                       type="button"

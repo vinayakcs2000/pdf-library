@@ -47,6 +47,10 @@ const elements = {
 
     previewTransition:
         document.getElementById("previewTransition"),
+    pageDisplayMode: document.getElementById("pageDisplayMode"),
+
+    transitionDirectionGroup:
+        document.getElementById("transitionDirectionGroup"),
 };
 
 const MAX_CONCURRENT_RENDERS = 2;
@@ -97,6 +101,8 @@ let lastPointerY = 0;
 let isPresentationMode = false;
 let isBookFlipRunning = false;
 
+let singleModeTransitionEffect = "fade";
+
 
 /* --------------------------------------------------
    Canvas transformation
@@ -139,7 +145,10 @@ function saveViewerPreferences(immediate = false) {
 
                 transitionEffect: elements.transitionEffect.value,
                 transitionDuration: elements.transitionDuration.value,
-                transitionDirection: elements.transitionDirection.value
+                transitionDirection: elements.transitionDirection.value,
+
+                pageDisplayMode: elements.pageDisplayMode.value,
+                singleModeTransitionEffect,
             };
 
             localStorage.setItem(
@@ -160,12 +169,36 @@ function saveViewerPreferences(immediate = false) {
 }
 
 
+
 function restoreViewerPreferences() {
     const key = getPreferencesKey();
 
     if (!key) return;
 
     let preferences;
+
+    const validEffects = [
+        "fade",
+        "slide",
+        "zoom",
+        "wipe",
+        "page-flip",
+        "dissolve"
+    ];
+
+    const validDurations = [
+        "0.3",
+        "0.5",
+        "0.8",
+        "1.2"
+    ];
+
+    const validDirections = [
+        "left",
+        "right",
+        "up",
+        "down"
+    ];
 
     try {
         const saved = localStorage.getItem(key);
@@ -218,36 +251,16 @@ function restoreViewerPreferences() {
         );
 
         // Restore presentation transition settings.
-
-        const validEffects = [
-            "fade",
-            "slide",
-            "zoom",
-            "wipe",
-            "page-flip",
-            "dissolve"
-        ];
-
-        const validDurations = [
-            "0.3",
-            "0.5",
-            "0.8",
-            "1.2"
-        ];
-
-        const validDirections = [
-            "left",
-            "right",
-            "up",
-            "down"
-        ];
-
         if (validEffects.includes(preferences.transitionEffect)) {
             elements.transitionEffect.value =
                 preferences.transitionEffect;
         }
 
-        if (validDurations.includes(String(preferences.transitionDuration))) {
+        if (
+            validDurations.includes(
+                String(preferences.transitionDuration)
+            )
+        ) {
             elements.transitionDuration.value =
                 String(preferences.transitionDuration);
         }
@@ -278,8 +291,31 @@ function restoreViewerPreferences() {
         isRestoringPreferences = false;
     }
 
+    // Restore page display mode.
+    if (["single", "spread"].includes(preferences.pageDisplayMode)) {
+        elements.pageDisplayMode.value =
+            preferences.pageDisplayMode;
+    }
+
+    // Restore the effect used in single-page mode.
+    if (
+        validEffects.includes(preferences.singleModeTransitionEffect)
+    ) {
+        singleModeTransitionEffect =
+            preferences.singleModeTransitionEffect;
+    } else {
+        singleModeTransitionEffect =
+            validEffects.includes(preferences.transitionEffect)
+                ? preferences.transitionEffect
+                : "fade";
+    }
+
+    // Apply the restored display mode and its restrictions.
+    updatePageDisplaySettings();
+
     updateCanvasTransform();
 }
+
 
 function updateCanvasTransform() {
     elements.pagesGrid.style.transform =
@@ -501,54 +537,112 @@ updateFullscreenButton();
 
 
 
+
 /* --------------------------------------------------
-   Realistic book page flip
+   Realistic page turning using StPageFlip
 -------------------------------------------------- */
 
-// Make a temporary, memory-limited copy of an existing page canvas.
-// This does NOT render the PDF again.
-function createFlipSnapshot(sourceCanvas) {
+// StPageFlip handles the paper geometry, fold, shading and reverse side.
+// Only the pages involved in the current turn are snapshotted from the
+// existing PDF canvases. PDF.js does not render those pages again.
+let pageFlipLibraryPromise = null;
+
+function loadPageFlipLibrary() {
+    if (window.St?.PageFlip) {
+        return Promise.resolve(window.St.PageFlip);
+    }
+
+    if (pageFlipLibraryPromise) {
+        return pageFlipLibraryPromise;
+    }
+
+    pageFlipLibraryPromise = new Promise((resolve, reject) => {
+        const existingScript = document.querySelector(
+            'script[data-figmaview-pageflip="true"]'
+        );
+
+        if (existingScript) {
+            existingScript.addEventListener("load", () => {
+                if (window.St?.PageFlip) {
+                    resolve(window.St.PageFlip);
+                } else {
+                    reject(new Error("StPageFlip did not initialize."));
+                }
+            }, { once: true });
+
+            existingScript.addEventListener("error", () => {
+                reject(new Error("Unable to load the page-turning library."));
+            }, { once: true });
+
+            return;
+        }
+
+        const script = document.createElement("script");
+        script.src =
+            "https://cdn.jsdelivr.net/npm/page-flip@2.0.7/dist/js/page-flip.browser.js";
+        script.async = true;
+        script.dataset.figmaviewPageflip = "true";
+
+        script.onload = () => {
+            if (window.St?.PageFlip) {
+                resolve(window.St.PageFlip);
+            } else {
+                reject(new Error("StPageFlip did not initialize."));
+            }
+        };
+
+        script.onerror = () => {
+            pageFlipLibraryPromise = null;
+            reject(new Error("Unable to load StPageFlip from the CDN."));
+        };
+
+        document.head.appendChild(script);
+    });
+
+    return pageFlipLibraryPromise;
+}
+
+
+// Create a temporary, compressed snapshot from an already-rendered PDF canvas.
+function createFlipSnapshot(sourceCanvas, maxWidth = 1400) {
     if (!sourceCanvas) {
         throw new Error("Page canvas is not available for page flip.");
     }
 
-    const maxWidth = 1800;
-
-    const ratio = Math.min(
-        1,
-        maxWidth / sourceCanvas.width
-    );
-
+    const ratio = Math.min(1, maxWidth / sourceCanvas.width);
     const snapshot = document.createElement("canvas");
 
-    snapshot.width = Math.max(
-        1,
-        Math.round(sourceCanvas.width * ratio)
-    );
+    snapshot.width = Math.max(1, Math.round(sourceCanvas.width * ratio));
+    snapshot.height = Math.max(1, Math.round(sourceCanvas.height * ratio));
 
-    snapshot.height = Math.max(
-        1,
-        Math.round(sourceCanvas.height * ratio)
-    );
+    const context = snapshot.getContext("2d", { alpha: false });
 
-    const context = snapshot.getContext("2d", {
-        alpha: false
-    });
+    if (!context) {
+        throw new Error("Unable to create a page snapshot.");
+    }
 
-    context.drawImage(
-        sourceCanvas,
-        0,
-        0,
-        snapshot.width,
-        snapshot.height
-    );
+    context.fillStyle = "#ffffff";
+    context.fillRect(0, 0, snapshot.width, snapshot.height);
+    context.drawImage(sourceCanvas, 0, 0, snapshot.width, snapshot.height);
 
     return snapshot;
 }
 
 
-// Make sure a page has been rendered before using it.
-// Hidden pages are temporarily made visible but not displayed.
+function createBlankFlipPage(width, height) {
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(width));
+    canvas.height = Math.max(1, Math.round(height));
+
+    const context = canvas.getContext("2d", { alpha: false });
+    context.fillStyle = "#ffffff";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+
+    return canvas;
+}
+
+
+// Ensure a page has its permanent main canvas before taking a snapshot.
 async function ensurePageRenderedForFlip(pageNumber) {
     const pageData = pageElements.get(pageNumber);
 
@@ -562,7 +656,6 @@ async function ensurePageRenderedForFlip(pageNumber) {
 
     const wasActive =
         pageData.element.classList.contains("presentation-active");
-
     const previousVisibility = pageData.element.style.visibility;
 
     pageData.element.classList.add("presentation-active");
@@ -570,7 +663,6 @@ async function ensurePageRenderedForFlip(pageNumber) {
 
     try {
         await renderPage(pageNumber);
-
     } finally {
         pageData.element.style.visibility = previousVisibility;
 
@@ -581,163 +673,396 @@ async function ensurePageRenderedForFlip(pageNumber) {
 }
 
 
-// Create the temporary book animation layers.
-function createBookFlipStage(fromPageNumber, toPageNumber, direction) {
-    const fromData = pageElements.get(fromPageNumber);
-    const toData = pageElements.get(toPageNumber);
-
-    if (!fromData?.canvas || !toData?.canvas) {
-        throw new Error("Unable to prepare the pages for flipping.");
+function getFlipPageNumbers(fromStart, targetStart, isNext) {
+    if (!isTwoPageSpreadMode()) {
+        return isNext
+            ? [fromStart, targetStart]
+            : [targetStart, fromStart];
     }
 
+    // The cover is a single page. The next view is pages 2–3.
+    if (fromStart === 1 && isNext) {
+        return [1, 2, 3, 4];
+    }
+
+    // Returning from the first spread to the cover.
+    if (targetStart === 1 && !isNext) {
+        return [1, 2, 3, 4];
+    }
+
+    // Normal two-page spread: current pair and destination pair.
+    return isNext
+        ? [fromStart, fromStart + 1, targetStart, targetStart + 1]
+        : [targetStart, targetStart + 1, fromStart, fromStart + 1];
+}
+
+
+function getFlipStartIndex(fromStart, targetStart, isNext) {
+    if (!isTwoPageSpreadMode()) {
+        return isNext ? 0 : 1;
+    }
+
+    if (fromStart === 1 && isNext) {
+        return 0;
+    }
+
+    if (targetStart === 1 && !isNext) {
+        return 1;
+    }
+
+    return isNext ? 0 : 2;
+}
+
+
+function getFlipHostBounds(fromStart, pageWidth, pageHeight) {
     const viewportRect =
         elements.canvasViewport.getBoundingClientRect();
 
-    const pageRect =
-        fromData.element.getBoundingClientRect();
+    const firstData = pageElements.get(fromStart);
+    const firstRect = firstData.element.getBoundingClientRect();
 
-    const stage = document.createElement("div");
-    stage.className = "book-flip-stage";
+    const spreadMode = isTwoPageSpreadMode();
+    const isCover = spreadMode && fromStart === 1;
+    const bookWidth = spreadMode ? pageWidth * 2 : pageWidth;
 
-    stage.style.left =
-        `${pageRect.left - viewportRect.left}px`;
+    let centerX = firstRect.left + firstRect.width / 2;
+    let top = firstRect.top;
 
-    stage.style.top =
-        `${pageRect.top - viewportRect.top}px`;
+    if (spreadMode && !isCover) {
+        const secondData = pageElements.get(fromStart + 1);
 
-    stage.style.width = `${pageRect.width}px`;
-    stage.style.height = `${pageRect.height}px`;
-
-    stage.style.setProperty(
-        "--book-flip-duration",
-        `${elements.transitionDuration.value}s`
-    );
-
-    // Destination page underneath.
-    const underPage = document.createElement("div");
-    underPage.className = "book-flip-under";
-
-    underPage.appendChild(
-        createFlipSnapshot(toData.canvas)
-    );
-
-    // Current page that will turn.
-    const sheet = document.createElement("div");
-    sheet.className = `book-flip-sheet ${direction}`;
-
-    const front = document.createElement("div");
-    front.className = "book-flip-face book-flip-front";
-
-    front.appendChild(
-        createFlipSnapshot(fromData.canvas)
-    );
-
-    // The reverse side of the turning paper.
-    const back = document.createElement("div");
-    back.className = "book-flip-face book-flip-back";
-
-    sheet.appendChild(front);
-    sheet.appendChild(back);
-
-    stage.appendChild(underPage);
-    stage.appendChild(sheet);
-
-    elements.canvasViewport.appendChild(stage);
+        if (secondData) {
+            const secondRect = secondData.element.getBoundingClientRect();
+            centerX = (firstRect.left + secondRect.right) / 2;
+            top = Math.min(firstRect.top, secondRect.top);
+        }
+    }
 
     return {
-        stage,
-        sheet
+        left: centerX - bookWidth / 2 - viewportRect.left,
+        top: top - viewportRect.top,
+        width: bookWidth,
+        height: pageHeight
     };
 }
 
 
-// Animate the current page over the destination page.
+// Build the short-lived book from only the pages involved in this turn.
+async function createPageFlipAnimation(
+    fromStart,
+    targetStart,
+    isNext,
+    pageNumbers
+) {
+    const PageFlip = await loadPageFlipLibrary();
+
+    const firstPageData = pageElements.get(fromStart);
+
+    if (!firstPageData?.canvas) {
+        throw new Error("The current page is not rendered.");
+    }
+
+    const pageWidth = firstPageData.element.getBoundingClientRect().width;
+    const pageHeight = firstPageData.element.getBoundingClientRect().height;
+
+    if (!pageWidth || !pageHeight) {
+        throw new Error("The page dimensions are not available.");
+    }
+
+    const uniquePageNumbers = [...new Set(
+        pageNumbers.filter(number =>
+            Number.isInteger(number) &&
+            number >= 1 &&
+            number <= pdf.numPages
+        )
+    )];
+
+    await Promise.all(
+        uniquePageNumbers.map(ensurePageRenderedForFlip)
+    );
+
+    const imageUrls = [];
+
+    for (const pageNumber of pageNumbers) {
+        if (pageNumber >= 1 && pageNumber <= pdf.numPages) {
+            const pageData = pageElements.get(pageNumber);
+
+            if (!pageData?.canvas) {
+                throw new Error(`Page ${pageNumber} is not ready.`);
+            }
+
+            const snapshot = createFlipSnapshot(pageData.canvas);
+
+            try {
+                imageUrls.push(snapshot.toDataURL("image/jpeg", 0.90));
+            } finally {
+                snapshot.width = 0;
+                snapshot.height = 0;
+            }
+        } else {
+            const blank = createBlankFlipPage(
+                firstPageData.canvas.width,
+                firstPageData.canvas.height
+            );
+
+            imageUrls.push(blank.toDataURL("image/jpeg", 0.90));
+            blank.width = 0;
+            blank.height = 0;
+        }
+    }
+
+    const bounds = getFlipHostBounds(fromStart, pageWidth, pageHeight);
+
+    const host = document.createElement("div");
+    host.className = "figmaview-pageflip-host";
+    host.style.position = "absolute";
+    host.style.left = `${bounds.left}px`;
+    host.style.top = `${bounds.top}px`;
+    host.style.width = `${bounds.width}px`;
+    host.style.height = `${bounds.height}px`;
+    host.style.zIndex = "100";
+    host.style.overflow = "hidden";
+    host.style.pointerEvents = "none";
+    host.style.background = "#ffffff";
+    host.style.boxShadow =
+        "0 12px 32px rgba(0, 0, 0, 0.18), 0 3px 8px rgba(0, 0, 0, 0.10)";
+
+    elements.canvasViewport.appendChild(host);
+
+    const spreadMode = isTwoPageSpreadMode();
+    const isCover = spreadMode && fromStart === 1;
+    const duration = Math.max(
+        250,
+        Number(elements.transitionDuration.value) * 1000
+    );
+
+    const pageFlip = new PageFlip(host, {
+        width: pageWidth,
+        height: pageHeight,
+        size: "fixed",
+        startPage: getFlipStartIndex(fromStart, targetStart, isNext),
+        drawShadow: true,
+        flippingTime: duration,
+        usePortrait: !spreadMode,
+        startZIndex: 100,
+        autoSize: false,
+        maxShadowOpacity: 0.85,
+        showCover: isCover || (spreadMode && targetStart === 1),
+        mobileScrollSupport: false,
+        clickEventForward: false,
+        useMouseEvents: false,
+        showPageCorners: false,
+        disableFlipByClick: true
+    });
+
+    try {
+        const initialized = new Promise((resolve, reject) => {
+            const timeout = setTimeout(() => {
+                reject(new Error("Page-turn animation did not initialize."));
+            }, 5000);
+
+            pageFlip.on("init", () => {
+                clearTimeout(timeout);
+                resolve();
+            });
+        });
+
+        pageFlip.loadFromImages(imageUrls);
+        await initialized;
+
+        const finished = new Promise(resolve => {
+            let settled = false;
+
+            const finish = () => {
+                if (settled) return;
+                settled = true;
+                resolve();
+            };
+
+            pageFlip.on("flip", finish);
+            setTimeout(finish, duration + 500);
+        });
+
+        if (isNext) {
+            pageFlip.flipNext("top");
+        } else {
+            pageFlip.flipPrev("top");
+        }
+
+        await finished;
+
+    } finally {
+        try {
+            pageFlip.destroy();
+        } catch (error) {
+            console.warn("Unable to destroy temporary page flip:", error);
+        }
+
+        host.remove();
+    }
+}
+
+
+// Navigate with a physical page-turn effect.
+// The temporary flipbook uses snapshots of existing canvases only.
 async function playBookPageFlip(targetPageNumber, scrollToPage) {
     if (isBookFlipRunning) return;
 
     if (
         targetPageNumber < 1 ||
-        targetPageNumber > pdf.numPages ||
-        targetPageNumber === selectedPageNumber
+        targetPageNumber > pdf.numPages
     ) {
+        return;
+    }
+
+    targetPageNumber = getSpreadStart(targetPageNumber);
+
+    if (targetPageNumber === selectedPageNumber) {
         return;
     }
 
     isBookFlipRunning = true;
 
-    const fromPageNumber = selectedPageNumber;
-
-    const direction =
-        targetPageNumber > fromPageNumber
-            ? "flip-next"
-            : "flip-previous";
-
-    let flipStage = null;
+    const fromStart = selectedPageNumber;
+    const isNext = targetPageNumber > fromStart;
+    const pageNumbers = getFlipPageNumbers(
+        fromStart,
+        targetPageNumber,
+        isNext
+    );
 
     try {
-        // Reuse existing canvases or render a page once if needed.
-        await ensurePageRenderedForFlip(fromPageNumber);
-        await ensurePageRenderedForFlip(targetPageNumber);
-
-        // The selected page must not have changed while preparing.
-        if (selectedPageNumber !== fromPageNumber) {
-            return;
-        }
-
-        const animation = createBookFlipStage(
-            fromPageNumber,
+        await createPageFlipAnimation(
+            fromStart,
             targetPageNumber,
-            direction
+            isNext,
+            pageNumbers
         );
 
-        flipStage = animation.stage;
-
-        // Start animation after the browser has painted the layers.
-        await new Promise(resolve => {
-            requestAnimationFrame(() => {
-                animation.sheet.classList.add("is-turning");
-
-                let finished = false;
-
-                const finish = () => {
-                    if (finished) return;
-
-                    finished = true;
-                    resolve();
-                };
-
-                animation.sheet.addEventListener(
-                    "animationend",
-                    finish,
-                    { once: true }
-                );
-
-                // Fallback in case animationend is not fired.
-                setTimeout(
-                    finish,
-                    Number(elements.transitionDuration.value) * 1000 + 250
-                );
-            });
-        });
-
-        // Show the destination page after the turning sheet finishes.
         selectPage(targetPageNumber, scrollToPage, true);
 
     } catch (error) {
-        console.error("Book page flip failed:", error);
+        console.error("Physical page-turn animation failed:", error);
 
-        // Fall back to normal navigation if the animation cannot run.
+        // Do not block reading if the CDN or animation is unavailable.
         selectPage(targetPageNumber, scrollToPage, true);
 
     } finally {
-        if (flipStage) {
-            flipStage.remove();
-        }
-
         isBookFlipRunning = false;
     }
 }
 
+/* --------------------------------------------------
+   Single-page and two-page spread settings
+-------------------------------------------------- */
+
+function isTwoPageSpreadMode() {
+    return elements.pageDisplayMode.value === "spread";
+}
+
+
+// Page 1 is the cover.
+// Subsequent pages are paired: 2–3, 4–5, 6–7...
+function getSpreadStart(pageNumber) {
+    if (!isTwoPageSpreadMode() || pageNumber === 1) {
+        return pageNumber;
+    }
+
+    return pageNumber % 2 === 0
+        ? pageNumber
+        : pageNumber - 1;
+}
+
+
+function getSpreadEnd(startPage) {
+    if (!isTwoPageSpreadMode() || startPage === 1) {
+        return startPage;
+    }
+
+    return Math.min(startPage + 1, pdf.numPages);
+}
+
+
+function getNextPageNumber() {
+    if (!isTwoPageSpreadMode()) {
+        return selectedPageNumber + 1;
+    }
+
+    if (selectedPageNumber === 1) {
+        return Math.min(2, pdf.numPages);
+    }
+
+    return selectedPageNumber + 2;
+}
+
+
+function getPreviousPageNumber() {
+    if (!isTwoPageSpreadMode()) {
+        return selectedPageNumber - 1;
+    }
+
+    if (selectedPageNumber <= 2) {
+        return 1;
+    }
+
+    return selectedPageNumber - 2;
+}
+
+
+// Enable or disable the appropriate transition controls.
+function updatePageDisplaySettings() {
+    const spreadMode = isTwoPageSpreadMode();
+
+    elements.workspaceBody.classList.toggle(
+        "two-page-spread",
+        spreadMode
+    );
+
+    const options =
+        elements.transitionEffect.querySelectorAll("option");
+
+    options.forEach(option => {
+        option.disabled =
+            spreadMode && option.value !== "page-flip";
+    });
+
+    if (spreadMode) {
+        if (elements.transitionEffect.value !== "page-flip") {
+            singleModeTransitionEffect =
+                elements.transitionEffect.value;
+        }
+
+        elements.transitionEffect.value = "page-flip";
+
+    } else {
+        elements.transitionEffect.value =
+            singleModeTransitionEffect;
+    }
+
+    updateTransitionDirectionVisibility();
+
+    if (pdf) {
+        selectPage(selectedPageNumber, false);
+    }
+
+    saveViewerPreferences();
+}
+
+
+// Direction is automatic for the realistic page-curl animation.
+function updateTransitionDirectionVisibility() {
+    const hideDirection =
+        isTwoPageSpreadMode() ||
+        elements.transitionEffect.value === "page-flip";
+
+    elements.transitionDirectionGroup.hidden = hideDirection;
+}
+
+
+// Listen for display mode changes.
+elements.pageDisplayMode.addEventListener("change", () => {
+    updatePageDisplaySettings();
+});
 
 /* --------------------------------------------------
    Presentation mode and transitions
@@ -879,6 +1204,17 @@ document.addEventListener("click", (event) => {
     elements.transitionDirection
 ].forEach(control => {
     control.addEventListener("change", () => {
+
+        if (
+            control === elements.transitionEffect &&
+            !isTwoPageSpreadMode()
+        ) {
+            singleModeTransitionEffect =
+                elements.transitionEffect.value;
+        }
+
+        updateTransitionDirectionVisibility();
+
         saveViewerPreferences();
     });
 });
@@ -891,16 +1227,39 @@ elements.previewTransition.addEventListener("click", () => {
         return;
     }
 
-    // Enter Presentation Mode if it is not already active.
     if (!isPresentationMode) {
         togglePresentationMode();
-    } else {
-        const pageData = pageElements.get(selectedPageNumber);
-
-        applyPresentationTransition(pageData.element);
     }
 
     elements.transitionSettingsPanel.hidden = true;
+
+    if (elements.transitionEffect.value === "page-flip") {
+        const nextPage = getNextPageNumber();
+
+        const targetPage = nextPage <= pdf.numPages
+            ? nextPage
+            : getPreviousPageNumber();
+
+        if (targetPage >= 1 && targetPage <= pdf.numPages) {
+            playBookPageFlip(targetPage, false);
+        }
+
+        return;
+    }
+
+    const endPage = getSpreadEnd(selectedPageNumber);
+
+    for (
+        let number = selectedPageNumber;
+        number <= endPage;
+        number++
+    ) {
+        const pageData = pageElements.get(number);
+
+        if (pageData) {
+            applyPresentationTransition(pageData.element);
+        }
+    }
 });
 
 
@@ -960,11 +1319,11 @@ elements.resetZoom.addEventListener("click", resetCanvasZoom);
 -------------------------------------------------- */
 
 elements.prevPage.addEventListener("click", () => {
-    goToPage(selectedPageNumber - 1);
+    goToPage(getPreviousPageNumber());
 });
 
 elements.nextPage.addEventListener("click", () => {
-    goToPage(selectedPageNumber + 1);
+    goToPage(getNextPageNumber());
 });
 
 elements.currentPageInput.addEventListener("keydown", (event) => {
@@ -1574,13 +1933,16 @@ function releaseThumbnail(pageNumber) {
 function updatePageNavigationControls() {
     if (!pdf) return;
 
+    const spreadEnd = getSpreadEnd(selectedPageNumber);
+
     elements.currentPageInput.value = selectedPageNumber;
     elements.currentPageInput.max = pdf.numPages;
 
     elements.totalPages.textContent = `/ ${pdf.numPages}`;
 
     elements.prevPage.disabled = selectedPageNumber <= 1;
-    elements.nextPage.disabled = selectedPageNumber >= pdf.numPages;
+
+    elements.nextPage.disabled = spreadEnd >= pdf.numPages;
 }
 
 
@@ -1598,7 +1960,10 @@ function goToPage(pageNumber) {
         return;
     }
 
-    selectPage(requestedPage, true);
+    // If the user enters page 3, open spread 2–3.
+    const targetPage = getSpreadStart(requestedPage);
+
+    selectPage(targetPage, true);
 }
 
 /* --------------------------------------------------
@@ -1610,11 +1975,16 @@ function selectPage(
     scrollToPage = false,
     skipBookFlip = false
 ) {
+    if (!pdf) return;
+
+    // Always select the first page of the requested spread.
+    pageNumber = getSpreadStart(Number(pageNumber));
+
     const pageData = pageElements.get(pageNumber);
 
     if (!pageData) return;
 
-    // Use the real book animation when navigating in presentation mode.
+    // Use the realistic page curl for presentation navigation.
     if (
         !skipBookFlip &&
         isPresentationMode &&
@@ -1625,25 +1995,46 @@ function selectPage(
         return;
     }
 
-    // Detect navigation direction before changing the selected page.
+    const previousPageNumber = selectedPageNumber;
+
     const navigationDirection =
-        pageNumber > selectedPageNumber
+        pageNumber > previousPageNumber
             ? "right"
-            : pageNumber < selectedPageNumber
+            : pageNumber < previousPageNumber
                 ? "left"
                 : null;
 
     selectedPageNumber = pageNumber;
+
+    const spreadEnd = getSpreadEnd(pageNumber);
+
+    const activePages = [];
+
+    for (
+        let number = pageNumber;
+        number <= spreadEnd;
+        number++
+    ) {
+        activePages.push(number);
+    }
+
+    // Update the layout for cover pages and incomplete final spreads.
+    elements.pagesGrid.classList.toggle(
+        "single-spread-page",
+        activePages.length === 1
+    );
+
     updatePageNavigationControls();
 
+    // Clear old presentation classes.
     pageElements.forEach((data, number) => {
-        // Update selected thumbnail.
+        const isActive = activePages.includes(number);
+
         data.thumbnailItem.classList.toggle(
             "selected",
-            number === pageNumber
+            isActive
         );
 
-        // Remove previous presentation classes.
         data.element.classList.remove(
             "presentation-active",
             "effect-fade",
@@ -1660,66 +2051,108 @@ function selectPage(
         );
     });
 
-        // Apply the selected presentation transition.
-        if (isPresentationMode) {
+    // Apply the presentation transition to all active pages.
+    if (isPresentationMode) {
+        activePages.forEach(number => {
+            const activeData = pageElements.get(number);
+
+            if (!activeData) return;
+
             if (
                 skipBookFlip &&
                 elements.transitionEffect.value === "page-flip"
             ) {
-                // The book animation has already completed.
-                // Do not animate the destination page again.
-                pageData.element.classList.add("presentation-active");
-                pageData.element.classList.add("book-flip-static");
+                activeData.element.classList.add(
+                    "presentation-active",
+                    "book-flip-static"
+                );
 
             } else {
                 applyPresentationTransition(
-                    pageData.element,
+                    activeData.element,
                     navigationDirection
                 );
             }
-        }
-
-    /* Keep selected thumbnail visible in its sidebar. */
-
-    const listRect = elements.thumbnailList.getBoundingClientRect();
-    const itemRect = pageData.thumbnailItem.getBoundingClientRect();
-
-    if (itemRect.top < listRect.top) {
-        elements.thumbnailList.scrollTop += itemRect.top - listRect.top;
-
-    } else if (itemRect.bottom > listRect.bottom) {
-        elements.thumbnailList.scrollTop += itemRect.bottom - listRect.bottom;
+        });
     }
 
-    /*
-       Navigate by changing canvas translation only.
-       Do not change canvasScale here.
-    */
+    // Keep the selected thumbnail visible.
+    const listRect =
+        elements.thumbnailList.getBoundingClientRect();
 
+    const itemRect =
+        pageData.thumbnailItem.getBoundingClientRect();
+
+    if (itemRect.top < listRect.top) {
+        elements.thumbnailList.scrollTop +=
+            itemRect.top - listRect.top;
+
+    } else if (itemRect.bottom > listRect.bottom) {
+        elements.thumbnailList.scrollTop +=
+            itemRect.bottom - listRect.bottom;
+    }
+
+    // Centre the selected page or spread without changing zoom.
+    
+    // Centre the complete selected page or spread without changing zoom.
     if (scrollToPage) {
         const canvasRect =
             elements.canvasViewport.getBoundingClientRect();
 
-        const pageRect =
-            pageData.element.getBoundingClientRect();
+        // Get the positions of all active pages.
+        const activeRects = activePages
+            .map(number => {
+                const data = pageElements.get(number);
 
-        const canvasCenterX =
-            canvasRect.left + canvasRect.width / 2;
+                return data
+                    ? data.element.getBoundingClientRect()
+                    : null;
+            })
+            .filter(Boolean);
 
-        const canvasCenterY =
-            canvasRect.top + canvasRect.height / 2;
+        if (activeRects.length) {
+            // Calculate the complete spread boundaries.
+            const spreadLeft = Math.min(
+                ...activeRects.map(rect => rect.left)
+            );
 
-        const pageCenterX =
-            pageRect.left + pageRect.width / 2;
+            const spreadRight = Math.max(
+                ...activeRects.map(rect => rect.right)
+            );
 
-        const pageCenterY =
-            pageRect.top + pageRect.height / 2;
+            const spreadTop = Math.min(
+                ...activeRects.map(rect => rect.top)
+            );
 
-        canvasTranslateX += canvasCenterX - pageCenterX;
-        canvasTranslateY += canvasCenterY - pageCenterY;
+            const spreadBottom = Math.max(
+                ...activeRects.map(rect => rect.bottom)
+            );
 
-        updateCanvasTransform();
+            // Calculate the spread centre.
+            const spreadCenterX =
+                (spreadLeft + spreadRight) / 2;
+
+            const spreadCenterY =
+                (spreadTop + spreadBottom) / 2;
+
+            // Calculate the viewport centre.
+            const canvasCenterX =
+                canvasRect.left + canvasRect.width / 2;
+
+            const canvasCenterY =
+                canvasRect.top + canvasRect.height / 2;
+
+            // Move the entire spread to the viewport centre.
+            canvasTranslateX +=
+                canvasCenterX - spreadCenterX;
+
+            canvasTranslateY +=
+                canvasCenterY - spreadCenterY;
+
+            updateCanvasTransform();
+        }
     }
+
 }
 
 
@@ -2113,13 +2546,12 @@ function setupKeyboardShortcuts() {
             // Previous page
             case "ArrowLeft":
                 event.preventDefault();
-                goToPage(selectedPageNumber - 1);
+                goToPage(getPreviousPageNumber());
                 break;
 
-            // Next page
             case "ArrowRight":
                 event.preventDefault();
-                goToPage(selectedPageNumber + 1);
+                goToPage(getNextPageNumber());
                 break;
 
             // Zoom in
