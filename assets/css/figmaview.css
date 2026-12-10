@@ -562,3 +562,753 @@ body {
 .canvas-controls select:focus {
     outline: 1px solid #888888;
 }
+
+/* Page navigation controls */
+
+.page-navigation {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.page-navigation button {
+    min-width: 28px;
+    height: 28px;
+    cursor: pointer;
+}
+
+.page-navigation input {
+    width: 48px;
+    height: 28px;
+    text-align: center;
+    border: 1px solid #444;
+    border-radius: 5px;
+    background: #252525;
+    color: #fff;
+    outline: none;
+}
+
+.page-navigation input:focus {
+    border-color: #888;
+}
+
+.page-navigation span {
+    color: #aaa;
+    font-size: 12px;
+}
+
+.page-navigation button:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+}
+
+
+
+/* --------------------------------------------------
+   Keyboard shortcuts information tooltip
+-------------------------------------------------- */
+
+.shortcut-help {
+    position: relative;
+    display: flex;
+    align-items: center;
+}
+
+.shortcut-help-button {
+    width: 30px;
+    height: 30px;
+    border: 1px solid #444;
+    border-radius: 50%;
+    background: #252525;
+    color: #ccc;
+    font-size: 17px;
+    cursor: help;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.shortcut-help-button:hover,
+.shortcut-help-button:focus {
+    background: #383838;
+    color: #fff;
+    outline: none;
+}
+
+.shortcut-tooltip {
+    position: absolute;
+    top: calc(100% + 10px);
+    right: 0;
+    width: 245px;
+    padding: 15px;
+    background: #202020;
+    color: #eee;
+    border: 1px solid #444;
+    border-radius: 8px;
+    box-shadow: 0 8px 25px rgba(0, 0, 0, 0.45);
+    z-index: 1000;
+
+    opacity: 0;
+    visibility: hidden;
+    transform: translateY(-5px);
+    transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.shortcut-help:hover .shortcut-tooltip,
+.shortcut-help:focus-within .shortcut-tooltip {
+    opacity: 1;
+    visibility: visible;
+    transform: translateY(0);
+}
+
+.shortcut-tooltip h3 {
+    margin: 0 0 12px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid #444;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.shortcut-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin: 9px 0;
+    font-size: 12px;
+}
+
+.shortcut-row kbd {
+    min-width: 25px;
+    padding: 4px 7px;
+    text-align: center;
+    background: #353535;
+    border: 1px solid #555;
+    border-radius: 4px;
+    color: #fff;
+    font-family: inherit;
+    font-size: 11px;
+}
+
+
+
+/* --------------------------------------------------
+   Fullscreen button
+-------------------------------------------------- */
+
+.fullscreen-toggle {
+    width: 30px;
+    height: 30px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #252525;
+    color: #ccc;
+    border: 1px solid #444;
+    border-radius: 5px;
+    font-size: 20px;
+    cursor: pointer;
+}
+
+.fullscreen-toggle:hover {
+    background: #383838;
+    color: #fff;
+}
+
+:fullscreen .viewer {
+    width: 100%;
+    height: 100%;
+}
+
+
+/* --------------------------------------------------
+   Presentation mode button
+-------------------------------------------------- */
+
+.presentation-toggle {
+    width: 30px;
+    height: 30px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #252525;
+    color: #ccc;
+    border: 1px solid #444;
+    border-radius: 5px;
+    font-size: 14px;
+    cursor: pointer;
+}
+
+.presentation-toggle:hover {
+    background: #383838;
+    color: #fff;
+}
+
+
+/* --------------------------------------------------
+   Presentation mode layout
+-------------------------------------------------- */
+
+.workspace-body.presentation-mode .thumbnail-sidebar {
+    display: none;
+}
+
+.workspace-body.presentation-mode .canvas-area {
+    width: 100%;
+}
+
+/* --------------------------------------------------
+   Single-page presentation
+-------------------------------------------------- */
+
+.workspace-body.presentation-mode:not(.two-page-spread)
+.pages-grid {
+    display: block;
+    width: 100%;
+    max-width: 1400px;
+    min-height: 100%;
+    margin: 0 auto;
+}
+
+.workspace-body.presentation-mode:not(.two-page-spread)
+.pdf-page {
+    display: none;
+}
+
+.workspace-body.presentation-mode:not(.two-page-spread)
+.pdf-page.presentation-active {
+    display: block;
+    width: 100%;
+    max-width: 1100px;
+    margin: 0 auto;
+}
+
+/* --------------------------------------------------
+   Two-page spread presentation
+-------------------------------------------------- */
+
+.workspace-body.presentation-mode.two-page-spread
+.pages-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
+    gap: 0;
+    width: 100%;
+    max-width: 1400px;
+    min-height: 100%;
+    margin: 0 auto;
+}
+
+/* Hide all pages except the active spread. */
+
+.workspace-body.presentation-mode.two-page-spread
+.pdf-page {
+    display: none;
+}
+
+/* Display two active pages side by side. */
+
+.workspace-body.presentation-mode.two-page-spread
+.pdf-page.presentation-active {
+    display: block;
+    width: 100%;
+    max-width: none;
+    min-width: 0;
+    margin: 0;
+    border-radius: 0;
+}
+
+/* Centre cover page and incomplete final spread. */
+
+.workspace-body.presentation-mode.two-page-spread
+.pages-grid.single-spread-page {
+    grid-template-columns: 1fr;
+}
+
+.workspace-body.presentation-mode.two-page-spread
+.pages-grid.single-spread-page
+.pdf-page.presentation-active {
+    width: 50%;
+    justify-self: center;
+}
+
+/* Remove page labels from presentation view. */
+
+.workspace-body.presentation-mode
+.pdf-page .page-label {
+    display: none;
+}
+
+/* --------------------------------------------------
+   Presentation animation
+-------------------------------------------------- */
+
+.workspace-body.presentation-mode .pdf-page.presentation-active {
+    animation: presentationFadeIn 0.45s ease-in-out;
+}
+
+/* --------------------------------------------------
+   Presentation transition settings
+-------------------------------------------------- */
+
+.transition-settings {
+    position: relative;
+    display: flex;
+    align-items: center;
+}
+
+.transition-settings-toggle {
+    height: 30px !important;
+    padding: 0 10px !important;
+    font-size: 11px !important;
+}
+
+.transition-settings-panel {
+    position: absolute;
+    top: calc(100% + 10px);
+    right: 0;
+    width: 230px;
+    padding: 16px;
+    background: #252525;
+    color: #eeeeee;
+    border: 1px solid #505050;
+    border-radius: 8px;
+    box-shadow: 0 8px 25px rgba(0, 0, 0, 0.5);
+    z-index: 2000;
+    letter-spacing: normal;
+}
+
+.transition-settings-panel[hidden] {
+    display: none !important;
+}
+
+.transition-settings-panel h3 {
+    margin-bottom: 14px;
+    font-size: 14px;
+}
+
+.transition-settings-panel label {
+    display: block;
+    margin: 11px 0 5px;
+    color: #bbbbbb;
+    font-size: 11px;
+}
+
+.transition-settings-panel select {
+    width: 100%;
+    height: 32px;
+    padding: 0 8px;
+    background: #383838;
+    color: #ffffff;
+    border: 1px solid #555555;
+    border-radius: 4px;
+    font-size: 12px;
+}
+
+.transition-preview-button {
+    width: 100%;
+    height: 34px !important;
+    margin-top: 16px;
+    background: #315f96 !important;
+    border-color: #477bb7 !important;
+    font-size: 12px !important;
+}
+
+.transition-preview-button:hover {
+    background: #3c75b5 !important;
+}
+
+/* --------------------------------------------------
+   Presentation transition animations
+-------------------------------------------------- */
+
+.workspace-body.presentation-mode .pdf-page.presentation-active {
+    animation-duration: var(--presentation-duration, 0.5s);
+    animation-timing-function: ease-in-out;
+    animation-fill-mode: both;
+    backface-visibility: hidden;
+}
+
+/* 1. Fade */
+
+.workspace-body.presentation-mode
+.pdf-page.presentation-active.effect-fade {
+    animation-name: presentationFade;
+}
+
+@keyframes presentationFade {
+    from {
+        opacity: 0;
+    }
+
+    to {
+        opacity: 1;
+    }
+}
+
+/* 2. Slide */
+
+.workspace-body.presentation-mode
+.pdf-page.presentation-active.effect-slide.direction-left {
+    animation-name: presentationSlideLeft;
+}
+
+.workspace-body.presentation-mode
+.pdf-page.presentation-active.effect-slide.direction-right {
+    animation-name: presentationSlideRight;
+}
+
+.workspace-body.presentation-mode
+.pdf-page.presentation-active.effect-slide.direction-up {
+    animation-name: presentationSlideUp;
+}
+
+.workspace-body.presentation-mode
+.pdf-page.presentation-active.effect-slide.direction-down {
+    animation-name: presentationSlideDown;
+}
+
+@keyframes presentationSlideLeft {
+    from {
+        opacity: 0;
+        transform: translateX(-55px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateX(0);
+    }
+}
+
+@keyframes presentationSlideRight {
+    from {
+        opacity: 0;
+        transform: translateX(55px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateX(0);
+    }
+}
+
+@keyframes presentationSlideUp {
+    from {
+        opacity: 0;
+        transform: translateY(-55px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@keyframes presentationSlideDown {
+    from {
+        opacity: 0;
+        transform: translateY(55px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+/* 3. Zoom */
+
+.workspace-body.presentation-mode
+.pdf-page.presentation-active.effect-zoom {
+    animation-name: presentationZoom;
+}
+
+@keyframes presentationZoom {
+    from {
+        opacity: 0;
+        transform: scale(0.82);
+    }
+
+    to {
+        opacity: 1;
+        transform: scale(1);
+    }
+}
+
+/* 4. Wipe */
+
+.workspace-body.presentation-mode
+.pdf-page.presentation-active.effect-wipe.direction-left {
+    animation-name: presentationWipeLeft;
+}
+
+.workspace-body.presentation-mode
+.pdf-page.presentation-active.effect-wipe.direction-right {
+    animation-name: presentationWipeRight;
+}
+
+.workspace-body.presentation-mode
+.pdf-page.presentation-active.effect-wipe.direction-up {
+    animation-name: presentationWipeUp;
+}
+
+.workspace-body.presentation-mode
+.pdf-page.presentation-active.effect-wipe.direction-down {
+    animation-name: presentationWipeDown;
+}
+
+@keyframes presentationWipeLeft {
+    from {
+        clip-path: inset(0 100% 0 0);
+    }
+
+    to {
+        clip-path: inset(0 0 0 0);
+    }
+}
+
+@keyframes presentationWipeRight {
+    from {
+        clip-path: inset(0 0 0 100%);
+    }
+
+    to {
+        clip-path: inset(0 0 0 0);
+    }
+}
+
+@keyframes presentationWipeUp {
+    from {
+        clip-path: inset(100% 0 0 0);
+    }
+
+    to {
+        clip-path: inset(0 0 0 0);
+    }
+}
+
+@keyframes presentationWipeDown {
+    from {
+        clip-path: inset(0 0 100% 0);
+    }
+
+    to {
+        clip-path: inset(0 0 0 0);
+    }
+}
+
+
+/* =========================================
+   5. PAGE FLIP TRANSITIONS
+   Handled by JavaScript paper-curl animation
+========================================= */
+
+/* Disable CSS rotation of the complete PDF page.
+   The realistic page curl is rendered by JavaScript. */
+
+.workspace-body.presentation-mode
+.pdf-page.presentation-active.effect-page-flip {
+    animation: none !important;
+    transform: none !important;
+    transform-origin: center center;
+    backface-visibility: visible;
+    transform-style: flat;
+}
+
+/* =========================================
+   6. DISSOLVE TRANSITION
+========================================= */
+
+.workspace-body.presentation-mode
+.pdf-page.presentation-active.effect-dissolve {
+    animation-name: presentationDissolve;
+}
+
+@keyframes presentationDissolve {
+    from {
+        opacity: 0;
+        filter: blur(12px);
+    }
+
+    to {
+        opacity: 1;
+        filter: blur(0);
+    }
+}
+
+/* =========================================
+   RESPONSIVE TWO-PAGE SPREAD LAYOUT
+========================================= */
+
+@media (max-width: 700px) {
+
+    .workspace-body.presentation-mode.two-page-spread
+    .pages-grid {
+        gap: 0;
+    }
+
+    .workspace-body.presentation-mode.two-page-spread
+    .pages-grid.single-spread-page
+    .pdf-page.presentation-active {
+        width: 100%;
+    }
+}
+
+/* =========================================
+   ACCESSIBILITY - REDUCED MOTION
+========================================= */
+
+@media (prefers-reduced-motion: reduce) {
+
+    .workspace-body.presentation-mode
+    .pdf-page.presentation-active {
+        animation-duration: 0.01ms !important;
+    }
+
+    .book-flip-stage {
+        scroll-behavior: auto;
+    }
+}
+
+/* =========================================
+   REALISTIC BOOK PAGE FLIP
+   MESH-BASED PAPER CURL
+========================================= */
+
+/* Main animation container */
+
+.book-flip-stage {
+    position: absolute;
+    z-index: 50;
+    overflow: hidden;
+    pointer-events: none;
+    isolation: isolate;
+    background: #fff;
+
+    box-shadow:
+        0 8px 24px rgba(0, 0, 0, 0.16),
+        0 2px 6px rgba(0, 0, 0, 0.10);
+}
+
+/* =========================================
+   DESTINATION PAGE UNDERNEATH
+========================================= */
+
+.book-flip-under-canvas {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+
+    display: block;
+    width: 100%;
+    height: 100%;
+
+    object-fit: fill;
+    background: #fff;
+}
+
+/* =========================================
+   ANIMATED PAPER CURL CANVAS
+========================================= */
+
+.book-flip-canvas {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+
+    display: block;
+    width: 100%;
+    height: 100%;
+
+    background: transparent;
+    pointer-events: none;
+}
+
+/* =========================================
+   PRESENTATION MODE DESTINATION PAGE
+========================================= */
+
+.workspace-body.presentation-mode
+.pdf-page.presentation-active.book-flip-static {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
+}
+
+/* =========================================
+   BOOK FLIP ACCESSIBILITY
+========================================= */
+
+@media (prefers-reduced-motion: reduce) {
+
+    .book-flip-stage {
+        scroll-behavior: auto;
+    }
+}
+
+
+/* =========================================
+   FIX: PRESENTATION PAGE HEIGHT
+========================================= */
+
+.workspace-body.presentation-mode .pages-grid {
+    height: auto;
+    min-height: 0;
+    align-content: start;
+}
+
+/* Keep pages at their original PDF proportions */
+.workspace-body.presentation-mode .pdf-page.presentation-active {
+    height: auto !important;
+    min-height: 0;
+    align-self: start;
+}
+
+/* Preserve the canvas aspect ratio */
+.workspace-body.presentation-mode .pdf-page.presentation-active canvas {
+    display: block;
+    width: 100%;
+    height: auto !important;
+    object-fit: contain;
+}
+
+/* Two-page spread must not stretch pages vertically */
+.workspace-body.presentation-mode.two-page-spread .pages-grid {
+    align-items: start;
+    min-height: 0;
+}
+
+
+
+/* =========================================
+   PRESENTATION MODE - GRID LAYOUT FIX
+========================================= */
+
+/* Single-page presentation must use one full-width column. */
+.workspace-body.presentation-mode:not(.two-page-spread)
+.pages-grid {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) !important;
+}
+
+/* Two-page spread must always use exactly two columns. */
+.workspace-body.presentation-mode.two-page-spread
+.pages-grid {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    justify-content: center;
+    align-items: start;
+}
+
+/* Cover page: use the width of one page in a two-page spread. */
+.workspace-body.presentation-mode.two-page-spread
+.pages-grid.single-spread-page {
+    grid-template-columns: minmax(0, 1fr) !important;
+}
+
+.workspace-body.presentation-mode.two-page-spread
+.pages-grid.single-spread-page
+.pdf-page.presentation-active {
+    width: 50%;
+    justify-self: center;
+}
