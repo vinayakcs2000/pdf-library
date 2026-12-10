@@ -101,6 +101,15 @@
                 <button type="button" id="fitAll">Fit All</button>
                 <button type="button" id="fitWidth">Fit Width</button>
 
+                <div class="feature-controls" aria-label="Text tools">
+                  <button type="button" id="textSelectionToggle" aria-pressed="false" title="Enable native PDF text selection">
+                    Text Selection: Off
+                  </button>
+                  <button type="button" id="ocrPanelToggle" title="Open OCR tools" aria-expanded="false">
+                    OCR Tools
+                  </button>
+                </div>
+
                 <select id="gridColumns" title="Grid columns">
                   <option value="auto">Auto</option>
                   <option value="1">1 Column</option>
@@ -279,6 +288,25 @@
                 </button>
               </div>
             </div>
+
+            <!-- OCR TOOLS: independent from native PDF text selection -->
+            <section class="ocr-panel" id="ocrPanel" aria-label="OCR tools" hidden>
+              <div class="ocr-panel-heading">
+                <div>
+                  <strong>OCR – Scanned PDF Text</strong>
+                  <p>Recognised text is saved in this browser and can be selected and copied here.</p>
+                </div>
+                <button type="button" id="ocrPanelClose" class="ocr-close" aria-label="Close OCR tools">×</button>
+              </div>
+              <div class="ocr-actions">
+                <button type="button" id="ocrCurrentPage">Recognise Current Page</button>
+                <button type="button" id="ocrAllPages">Recognise All Pages</button>
+                <button type="button" id="ocrClearPage">Clear Current Page</button>
+                <button type="button" id="ocrClearAll">Clear All OCR</button>
+              </div>
+              <p class="ocr-status" id="ocrStatus" role="status">OCR is ready.</p>
+              <pre class="ocr-output" id="ocrOutput" tabindex="0">Select a page and choose Recognise Current Page.</pre>
+            </section>
 
             <!-- PDF CANVAS VIEWPORT -->
             <div class="canvas-viewport" id="canvasViewport">

@@ -51,6 +51,16 @@ const elements = {
 
     transitionDirectionGroup:
         document.getElementById("transitionDirectionGroup"),
+
+    textSelectionToggle: document.getElementById("textSelectionToggle"),
+    ocrPanelToggle: document.getElementById("ocrPanelToggle"),
+    ocrPanel: document.getElementById("ocrPanel"),
+    ocrCurrentPage: document.getElementById("ocrCurrentPage"),
+    ocrAllPages: document.getElementById("ocrAllPages"),
+    ocrClearPage: document.getElementById("ocrClearPage"),
+    ocrClearAll: document.getElementById("ocrClearAll"),
+    ocrStatus: document.getElementById("ocrStatus"),
+    ocrOutput: document.getElementById("ocrOutput"),
 };
 
 const MAX_CONCURRENT_RENDERS = 2;
@@ -71,7 +81,17 @@ const MIN_ZOOM = 0.050;
 const ZOOM_STEP = 1.2;
 
 let pdf = null;
+let pdfjsLib = null;
 let pageElements = new Map();
+
+// Native PDF text selection and OCR are intentionally independent features.
+let textSelectionEnabled = false;
+let ocrWorker = null;
+let ocrBusy = false;
+let ocrDatabasePromise = null;
+const OCR_DB_NAME = "figmaview-ocr";
+const OCR_DB_VERSION = 1;
+const OCR_STORE_NAME = "pages";
 
 let renderQueue = [];
 let activeRenders = 0;
@@ -1407,6 +1427,23 @@ window.addEventListener("pagehide", () => {
 elements.canvasViewport.addEventListener(
     "pointerdown",
     (event) => {
+        // When native PDF text selection is enabled, allow the browser to
+        // handle left-clicks and drag gestures inside the text layer.
+        // Otherwise the canvas pan handler's preventDefault() blocks selection.
+        const selectionLayer = event.target.closest(
+            ".pdf-text-layer.selection-enabled"
+        );
+
+        // OCR words are selectable DOM text. Do not let canvas panning
+        // prevent the browser's normal click-and-drag text selection.
+        const ocrWord = event.target.closest(
+            ".ocr-text-layer .ocr-word"
+        );
+
+        if (event.button === 0 && (selectionLayer || ocrWord)) {
+            return;
+        }
+
         const shouldPan =
             event.button === 1 ||
             event.button === 0;
@@ -1487,7 +1524,7 @@ elements.canvasViewport.addEventListener("lostpointercapture", stopPanning);
 -------------------------------------------------- */
 
 async function initializePDFJS() {
-    const pdfjsLib = await import(PDFJS_URL);
+    pdfjsLib = await import(PDFJS_URL);
 
     pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER_URL;
 
@@ -1678,6 +1715,8 @@ function createPagePlaceholders() {
             status,
 
             canvas: null,
+            textLayer: null,
+            ocrTextLayer: null,
             rendered: false,
             rendering: false,
             isVisible: false,
@@ -2462,6 +2501,67 @@ async function renderPage(pageNumber) {
 
         pageData.element.appendChild(canvas);
 
+        // Native PDF text layer: independent of OCR.
+        try {
+            const textContent = await page.getTextContent();
+
+            // Use the displayed page scale, not the high-resolution canvas scale.
+            const textDisplayScale =
+                pageData.element.clientWidth / baseViewport.width;
+
+            const textViewport = page.getViewport({
+                scale: textDisplayScale
+            });
+
+            // Required by PDF.js 6.x text-layer CSS.
+            pageData.element.style.setProperty(
+                "--total-scale-factor",
+                String(textDisplayScale)
+            );
+
+            pageData.element.style.setProperty(
+                "--scale-round-x",
+                "1px"
+            );
+
+            pageData.element.style.setProperty(
+                "--scale-round-y",
+                "1px"
+            );
+
+            const textLayer = document.createElement("div");
+            textLayer.className = "textLayer pdf-text-layer";
+
+            textLayer.style.width = `${textViewport.width}px`;
+            textLayer.style.height = `${textViewport.height}px`;
+
+            const textTask = new pdfjsLib.TextLayer({
+                textContentSource: textContent,
+                container: textLayer,
+                viewport: textViewport
+            });
+
+            await textTask.render();
+
+            // Keep explicit dimensions after PDF.js rendering.
+            textLayer.style.width = `${textViewport.width}px`;
+            textLayer.style.height = `${textViewport.height}px`;
+
+            pageData.element.appendChild(textLayer);
+            pageData.textLayer = textLayer;
+
+            textLayer.classList.toggle(
+                "selection-enabled",
+                textSelectionEnabled
+            );
+
+        } catch (textError) {
+            console.warn(
+                `Native text layer unavailable on page ${pageNumber}:`,
+                textError
+            );
+        }
+
         renderedPages++;
 
         console.log(
@@ -2642,5 +2742,399 @@ function setupKeyboardShortcuts() {
    Start application
 -------------------------------------------------- */
 updateCanvasTransform();
+
+/* --------------------------------------------------
+   NATIVE PDF TEXT SELECTION (separate from OCR)
+-------------------------------------------------- */
+
+function setTextSelectionEnabled(enabled) {
+    textSelectionEnabled = Boolean(enabled);
+
+    // Re-enable browser text selection inside the viewport.
+    // The normal canvas mode uses user-select:none for drag-to-pan.
+    elements.canvasViewport.classList.toggle(
+        "text-selection-active",
+        textSelectionEnabled
+    );
+
+    document.querySelectorAll(".pdf-text-layer").forEach(layer => {
+        layer.classList.toggle("selection-enabled", textSelectionEnabled);
+    });
+
+    if (elements.textSelectionToggle) {
+        elements.textSelectionToggle.classList.toggle("active", textSelectionEnabled);
+        elements.textSelectionToggle.setAttribute("aria-pressed", String(textSelectionEnabled));
+        elements.textSelectionToggle.textContent = textSelectionEnabled
+            ? "Text Selection: On"
+            : "Text Selection: Off";
+    }
+}
+
+if (elements.textSelectionToggle) {
+    elements.textSelectionToggle.addEventListener("click", () => {
+        setTextSelectionEnabled(!textSelectionEnabled);
+    });
+}
+
+/* --------------------------------------------------
+   OCR STORAGE (separate IndexedDB store)
+-------------------------------------------------- */
+
+function openOcrDatabase() {
+    if (ocrDatabasePromise) return ocrDatabasePromise;
+
+    ocrDatabasePromise = new Promise((resolve, reject) => {
+        const request = indexedDB.open(OCR_DB_NAME, OCR_DB_VERSION);
+        request.onupgradeneeded = () => {
+            const db = request.result;
+            if (!db.objectStoreNames.contains(OCR_STORE_NAME)) {
+                db.createObjectStore(OCR_STORE_NAME, { keyPath: "id" });
+            }
+        };
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+    });
+
+    return ocrDatabasePromise;
+}
+
+function getOcrRecordId(pageNumber) {
+    return `${currentDocumentId}:${pageNumber}`;
+}
+
+async function getOcrRecord(pageNumber) {
+    const db = await openOcrDatabase();
+    return new Promise((resolve, reject) => {
+        const tx = db.transaction(OCR_STORE_NAME, "readonly");
+        const request = tx.objectStore(OCR_STORE_NAME).get(getOcrRecordId(pageNumber));
+        request.onsuccess = () => resolve(request.result || null);
+        request.onerror = () => reject(request.error);
+    });
+}
+
+async function saveOcrRecord(
+    pageNumber,
+    text,
+    words = [],
+    sourceWidth = 0,
+    sourceHeight = 0
+) {
+    const db = await openOcrDatabase();
+
+    return new Promise((resolve, reject) => {
+        const tx = db.transaction(OCR_STORE_NAME, "readwrite");
+
+        tx.objectStore(OCR_STORE_NAME).put({
+            id: getOcrRecordId(pageNumber),
+            documentId: currentDocumentId,
+            pageNumber,
+            text,
+            words,
+            sourceWidth,
+            sourceHeight,
+            updatedAt: Date.now()
+        });
+
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => reject(tx.error);
+        tx.onabort = () => reject(tx.error);
+    });
+}
+
+async function deleteOcrRecord(pageNumber) {
+    const db = await openOcrDatabase();
+    return new Promise((resolve, reject) => {
+        const tx = db.transaction(OCR_STORE_NAME, "readwrite");
+        tx.objectStore(OCR_STORE_NAME).delete(getOcrRecordId(pageNumber));
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => reject(tx.error);
+    });
+}
+
+async function deleteAllOcrRecords() {
+    const db = await openOcrDatabase();
+    return new Promise((resolve, reject) => {
+        const tx = db.transaction(OCR_STORE_NAME, "readwrite");
+        const store = tx.objectStore(OCR_STORE_NAME);
+        const request = store.openCursor();
+        request.onsuccess = () => {
+            const cursor = request.result;
+            if (!cursor) return;
+            if (cursor.value.documentId === currentDocumentId) cursor.delete();
+            cursor.continue();
+        };
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => reject(tx.error);
+    });
+}
+
+function setOcrBusy(busy) {
+    ocrBusy = busy;
+    [elements.ocrCurrentPage, elements.ocrAllPages,
+        elements.ocrClearPage, elements.ocrClearAll].forEach(button => {
+        if (button) button.disabled = busy;
+    });
+}
+
+function setOcrStatus(message) {
+    if (elements.ocrStatus) elements.ocrStatus.textContent = message;
+}
+
+async function getCanvasForOcr(pageNumber) {
+    const existing = pageElements.get(pageNumber);
+    if (existing?.canvas) return existing.canvas;
+
+    const page = await pdf.getPage(pageNumber);
+    const viewport = page.getViewport({ scale: 2.5 });
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.ceil(viewport.width);
+    canvas.height = Math.ceil(viewport.height);
+    const context = canvas.getContext("2d", { alpha: false });
+    await page.render({ canvasContext: context, viewport }).promise;
+    return canvas;
+}
+
+async function ensureOcrWorker() {
+    if (ocrWorker) return ocrWorker;
+    setOcrStatus("Loading OCR engine (first use may take a moment)...");
+    const { createWorker } = await import("https://cdn.jsdelivr.net/npm/tesseract.js@6/+esm");
+    ocrWorker = await createWorker("eng");
+    await ocrWorker.setParameters({
+        tessedit_pageseg_mode: "3",
+        preserve_interword_spaces: "1"
+    });
+    return ocrWorker;
+}
+
+function renderOcrTextLayer(pageNumber, record) {
+    const pageData = pageElements.get(pageNumber);
+
+    if (!pageData) return;
+
+    // Remove any previous OCR overlay before rebuilding it.
+    pageData.ocrTextLayer?.remove();
+    pageData.ocrTextLayer = null;
+
+    if (!record?.words?.length ||
+        !record.sourceWidth ||
+        !record.sourceHeight) {
+        return;
+    }
+
+    const page = pageData.element;
+    const pageRect = page.getBoundingClientRect();
+
+    if (!pageRect.width || !pageRect.height) return;
+
+    const overlay = document.createElement("div");
+    overlay.className = "ocr-text-layer";
+    overlay.setAttribute("aria-label", `OCR text for page ${pageNumber}`);
+
+    const pageWidth = page.clientWidth;
+    const pageHeight = page.clientHeight;
+    const scaleY = pageHeight / record.sourceHeight;
+
+    // Keep every recognised OCR word in the overlay.
+    // A scanned PDF can still contain an incomplete or hidden native PDF.js
+    // text layer. Filtering OCR words by geometric overlap with that layer
+    // can incorrectly remove valid words from the selectable OCR text.
+    record.words.forEach((word, index) => {
+        if (!word.text || !word.bbox) return;
+
+        const { x0, y0, x1, y1 } = word.bbox;
+
+        if (![x0, y0, x1, y1].every(Number.isFinite)) return;
+
+        const width = x1 - x0;
+        const height = y1 - y0;
+
+        if (width <= 0 || height <= 0) return;
+
+        const span = document.createElement("span");
+        span.className = "ocr-word";
+        span.textContent = word.text + " ";
+
+        span.style.left = `${(x0 / record.sourceWidth) * 100}%`;
+        span.style.top = `${(y0 / record.sourceHeight) * 100}%`;
+        span.style.width = `${(width / record.sourceWidth) * 100}%`;
+        span.style.height = `${(height / record.sourceHeight) * 100}%`;
+        span.style.fontSize = `${Math.max(8, height * scaleY * 0.85)}px`;
+        span.dataset.wordIndex = String(index);
+
+        overlay.appendChild(span);
+    });
+
+    page.appendChild(overlay);
+    pageData.ocrTextLayer = overlay;
+}
+
+async function recognisePage(pageNumber) {
+    const existing = await getOcrRecord(pageNumber);
+
+    // Reuse OCR only when its word coordinates are available.
+    if (existing?.text && existing.words?.length) {
+        renderOcrTextLayer(pageNumber, existing);
+        return existing.text;
+    }
+
+    setOcrStatus(`Recognising page ${pageNumber}...`);
+
+    const canvas = await getCanvasForOcr(pageNumber);
+    const worker = await ensureOcrWorker();
+
+    
+    const result = await worker.recognize(canvas, {}, { blocks: true });
+
+    const text = String(result?.data?.text || "").trim();
+
+    // Extract individual words and their bounding boxes from Tesseract.js v6.
+    const ocrWords = (result?.data?.blocks || []).flatMap(block =>
+        (block.paragraphs || []).flatMap(paragraph =>
+            (paragraph.lines || []).flatMap(line => line.words || [])
+        )
+    );
+
+    const words = ocrWords
+        .filter(word => word?.text && word?.bbox)
+        .map(word => ({
+            text: word.text,
+            bbox: {
+                x0: word.bbox.x0,
+                y0: word.bbox.y0,
+                x1: word.bbox.x1,
+                y1: word.bbox.y1
+            },
+            confidence: word.confidence
+        }));
+
+    console.info(`OCR page ${pageNumber}: ${words.length} word boxes extracted.`);
+
+
+    await saveOcrRecord(
+        pageNumber,
+        text,
+        words,
+        canvas.width,
+        canvas.height
+    );
+
+    const record = await getOcrRecord(pageNumber);
+
+    renderOcrTextLayer(pageNumber, record);
+
+    return text;
+}
+
+
+async function showOcrForPage(pageNumber) {
+    const record = await getOcrRecord(pageNumber);
+
+    if (elements.ocrOutput) {
+        elements.ocrOutput.textContent = record?.text ||
+            "No OCR text saved for this page yet. Run Recognise Current Page.";
+    }
+
+    renderOcrTextLayer(pageNumber, record);
+}
+
+async function runOcr(mode) {
+    if (!pdf || ocrBusy) return;
+    setOcrBusy(true);
+    try {
+        const pages = mode === "all"
+            ? Array.from({ length: pdf.numPages }, (_, i) => i + 1)
+            : [selectedPageNumber];
+        let processed = 0;
+        let skipped = 0;
+        for (const pageNumber of pages) {
+            const saved = await getOcrRecord(pageNumber);
+            if (mode === "all" && saved) {
+                skipped++;
+                continue;
+            }
+            const text = await recognisePage(pageNumber);
+            if (text) processed++;
+        }
+        await showOcrForPage(selectedPageNumber);
+        setOcrStatus(mode === "all"
+            ? `OCR finished. ${processed} page(s) processed; ${skipped} already had saved OCR.`
+            : `OCR finished for page ${selectedPageNumber}.`);
+    } catch (error) {
+        console.error("OCR failed:", error);
+        setOcrStatus(`OCR failed: ${error.message || "Please try again."}`);
+    } finally {
+        if (ocrWorker) {
+            try { await ocrWorker.terminate(); } catch (error) {
+                console.warn("Could not terminate OCR worker:", error);
+            }
+            ocrWorker = null;
+        }
+        setOcrBusy(false);
+    }
+}
+
+if (elements.ocrPanelToggle && elements.ocrPanel) {
+    elements.ocrPanelToggle.addEventListener("click", async () => {
+        const willOpen = elements.ocrPanel.hidden;
+        elements.ocrPanel.hidden = !willOpen;
+        elements.ocrPanelToggle.classList.toggle("active", willOpen);
+        elements.ocrPanelToggle.setAttribute("aria-expanded", String(willOpen));
+        if (willOpen && pdf) await showOcrForPage(selectedPageNumber);
+    });
+}
+const ocrPanelClose = document.getElementById("ocrPanelClose");
+if (ocrPanelClose && elements.ocrPanel) {
+    ocrPanelClose.addEventListener("click", () => {
+        elements.ocrPanel.hidden = true;
+        elements.ocrPanelToggle?.classList.remove("active");
+        elements.ocrPanelToggle?.setAttribute("aria-expanded", "false");
+    });
+}
+
+if (elements.ocrCurrentPage) {
+    elements.ocrCurrentPage.addEventListener("click", () => runOcr("current"));
+}
+if (elements.ocrAllPages) {
+    elements.ocrAllPages.addEventListener("click", () => runOcr("all"));
+}
+if (elements.ocrClearPage) {
+    elements.ocrClearPage.addEventListener("click", async () => {
+        if (!pdf || ocrBusy) return;
+        setOcrBusy(true);
+        try {
+            await deleteOcrRecord(selectedPageNumber);
+            await showOcrForPage(selectedPageNumber);
+            setOcrStatus(`Saved OCR cleared for page ${selectedPageNumber}.`);
+        } catch (error) {
+            console.error(error);
+            setOcrStatus("Could not clear OCR for this page.");
+        } finally { setOcrBusy(false); }
+    });
+}
+if (elements.ocrClearAll) {
+    elements.ocrClearAll.addEventListener("click", async () => {
+        if (!pdf || ocrBusy) return;
+        setOcrBusy(true);
+        try {
+            await deleteAllOcrRecords();
+            await showOcrForPage(selectedPageNumber);
+            setOcrStatus("All saved OCR data for this document was cleared.");
+        } catch (error) {
+            console.error(error);
+            setOcrStatus("Could not clear saved OCR data.");
+        } finally { setOcrBusy(false); }
+    });
+}
+
+// Keep the OCR result panel in sync when the user changes the selected page.
+const originalSelectPage = selectPage;
+selectPage = function(pageNumber, ...args) {
+    const result = originalSelectPage.call(this, pageNumber, ...args);
+    if (elements.ocrPanel && !elements.ocrPanel.hidden && pdf) {
+        showOcrForPage(pageNumber).catch(error => console.warn("OCR display update failed:", error));
+    }
+    return result;
+};
+
 loadDocument();
 setupKeyboardShortcuts();
