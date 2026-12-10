@@ -21,9 +21,32 @@ const elements = {
     thumbnailCount: document.getElementById("thumbnailCount"),
     toggleSidebar: document.getElementById("toggleSidebar"),
     workspaceBody: document.getElementById("workspaceBody"),
+    prevPage: document.getElementById("prevPage"),
+    nextPage: document.getElementById("nextPage"),
+    currentPageInput: document.getElementById("currentPageInput"),
+    totalPages: document.getElementById("totalPages"),
     fitAll: document.getElementById("fitAll"),
     fitWidth: document.getElementById("fitWidth"),
     gridColumns: document.getElementById("gridColumns"),
+    fullscreenToggle: document.getElementById("fullscreenToggle"),
+    presentationToggle: document.getElementById("presentationToggle"),
+    transitionSettingsToggle:
+    document.getElementById("transitionSettingsToggle"),
+
+    transitionSettingsPanel:
+        document.getElementById("transitionSettingsPanel"),
+
+    transitionEffect:
+        document.getElementById("transitionEffect"),
+
+    transitionDuration:
+        document.getElementById("transitionDuration"),
+
+    transitionDirection:
+        document.getElementById("transitionDirection"),
+
+    previewTransition:
+        document.getElementById("previewTransition"),
 };
 
 const MAX_CONCURRENT_RENDERS = 2;
@@ -39,7 +62,7 @@ const RENDER_QUALITY_MULTIPLIER = 1.25;
 const MAX_PAGE_CANVAS_PIXELS = 32_000_000;
 const MAX_PAGE_CANVAS_DIMENSION = 16_000;
 
-const MIN_ZOOM = 0.10;
+const MIN_ZOOM = 0.050;
 
 const ZOOM_STEP = 1.2;
 
@@ -61,16 +84,202 @@ let canvasScale = 1;
 let canvasTranslateX = 0;
 let canvasTranslateY = 0;
 
+let currentDocumentId = null;
+let preferenceSaveTimer = null;
+let isRestoringPreferences = false;
+
 let isSpacePressed = false;
 let isPanning = false;
 let panPointerId = null;
 let lastPointerX = 0;
 let lastPointerY = 0;
 
+let isPresentationMode = false;
+let isBookFlipRunning = false;
+
 
 /* --------------------------------------------------
    Canvas transformation
 -------------------------------------------------- */
+
+/* --------------------------------------------------
+   Save and restore viewer preferences
+-------------------------------------------------- */
+
+function getPreferencesKey() {
+    if (!currentDocumentId) return null;
+
+    return `figmaview-preferences-${currentDocumentId}`;
+}
+
+
+function saveViewerPreferences(immediate = false) {
+    const key = getPreferencesKey();
+
+    if (!key || isRestoringPreferences) return;
+
+    if (preferenceSaveTimer) {
+        clearTimeout(preferenceSaveTimer);
+        preferenceSaveTimer = null;
+    }
+
+    const save = () => {
+        try {
+            const preferences = {
+                scale: canvasScale,
+                translateX: canvasTranslateX,
+                translateY: canvasTranslateY,
+
+                gridColumns: elements.gridColumns.value,
+
+                sidebarCollapsed:
+                    elements.workspaceBody.classList.contains(
+                        "sidebar-collapsed"
+                    ),
+
+                transitionEffect: elements.transitionEffect.value,
+                transitionDuration: elements.transitionDuration.value,
+                transitionDirection: elements.transitionDirection.value
+            };
+
+            localStorage.setItem(
+                key,
+                JSON.stringify(preferences)
+            );
+
+        } catch (error) {
+            console.warn("Unable to save viewer preferences:", error);
+        }
+    };
+
+    if (immediate) {
+        save();
+    } else {
+        preferenceSaveTimer = setTimeout(save, 200);
+    }
+}
+
+
+function restoreViewerPreferences() {
+    const key = getPreferencesKey();
+
+    if (!key) return;
+
+    let preferences;
+
+    try {
+        const saved = localStorage.getItem(key);
+
+        if (!saved) return;
+
+        preferences = JSON.parse(saved);
+
+    } catch (error) {
+        console.warn("Unable to restore viewer preferences:", error);
+        return;
+    }
+
+    isRestoringPreferences = true;
+
+    try {
+        // Restore grid columns.
+        const columns = String(preferences.gridColumns);
+
+        if (columns === "auto") {
+            elements.gridColumns.value = "auto";
+            elements.pagesGrid.style.gridTemplateColumns = "";
+
+        } else if (/^(10|[1-9])$/.test(columns)) {
+            elements.gridColumns.value = columns;
+
+            elements.pagesGrid.style.gridTemplateColumns =
+                `repeat(${columns}, minmax(0, 1fr))`;
+        }
+
+        // Restore sidebar visibility.
+        const collapsed = preferences.sidebarCollapsed === true;
+
+        elements.workspaceBody.classList.toggle(
+            "sidebar-collapsed",
+            collapsed
+        );
+
+        elements.toggleSidebar.textContent =
+            collapsed ? "›" : "‹";
+
+        elements.toggleSidebar.title =
+            collapsed
+                ? "Show page thumbnails"
+                : "Hide page thumbnails";
+
+        elements.toggleSidebar.setAttribute(
+            "aria-label",
+            elements.toggleSidebar.title
+        );
+
+        // Restore presentation transition settings.
+
+        const validEffects = [
+            "fade",
+            "slide",
+            "zoom",
+            "wipe",
+            "page-flip",
+            "dissolve"
+        ];
+
+        const validDurations = [
+            "0.3",
+            "0.5",
+            "0.8",
+            "1.2"
+        ];
+
+        const validDirections = [
+            "left",
+            "right",
+            "up",
+            "down"
+        ];
+
+        if (validEffects.includes(preferences.transitionEffect)) {
+            elements.transitionEffect.value =
+                preferences.transitionEffect;
+        }
+
+        if (validDurations.includes(String(preferences.transitionDuration))) {
+            elements.transitionDuration.value =
+                String(preferences.transitionDuration);
+        }
+
+        if (validDirections.includes(preferences.transitionDirection)) {
+            elements.transitionDirection.value =
+                preferences.transitionDirection;
+        }
+
+        // Restore zoom and canvas position.
+        const scale = Number(preferences.scale);
+        const translateX = Number(preferences.translateX);
+        const translateY = Number(preferences.translateY);
+
+        if (
+            Number.isFinite(scale) &&
+            scale >= MIN_ZOOM &&
+            scale <= MAX_ZOOM &&
+            Number.isFinite(translateX) &&
+            Number.isFinite(translateY)
+        ) {
+            canvasScale = scale;
+            canvasTranslateX = translateX;
+            canvasTranslateY = translateY;
+        }
+
+    } finally {
+        isRestoringPreferences = false;
+    }
+
+    updateCanvasTransform();
+}
 
 function updateCanvasTransform() {
     elements.pagesGrid.style.transform =
@@ -117,6 +326,7 @@ function zoomCanvas(newScale, clientX, clientY) {
     canvasScale = newScale;
 
     updateCanvasTransform();
+    saveViewerPreferences();
 
 }
 
@@ -138,6 +348,7 @@ function resetCanvasZoom() {
     canvasTranslateY = 0;
 
     updateCanvasTransform();
+    saveViewerPreferences();
 }
 
 function fitCanvas(mode) {
@@ -244,6 +455,457 @@ function updateGridColumns(value) {
 }
 
 
+
+/* --------------------------------------------------
+   Fullscreen mode
+-------------------------------------------------- */
+
+function updateFullscreenButton() {
+    const isFullscreen = !!document.fullscreenElement;
+
+    elements.fullscreenToggle.textContent =
+        isFullscreen ? "⛶" : "⛶";
+
+    elements.fullscreenToggle.title =
+        isFullscreen ? "Exit fullscreen" : "Enter fullscreen";
+
+    elements.fullscreenToggle.setAttribute(
+        "aria-label",
+        elements.fullscreenToggle.title
+    );
+}
+
+
+elements.fullscreenToggle.addEventListener("click", async () => {
+    try {
+        if (!document.fullscreenElement) {
+            await elements.workspaceBody.requestFullscreen();
+        } else {
+            await document.exitFullscreen();
+        }
+    } catch (error) {
+        console.error("Fullscreen error:", error);
+    }
+});
+
+document.addEventListener("fullscreenchange", () => {
+    updateFullscreenButton();
+
+    // Recalculate the canvas display after fullscreen changes.
+    requestAnimationFrame(() => {
+        updateCanvasTransform();
+    });
+});
+
+updateFullscreenButton();
+
+
+
+/* --------------------------------------------------
+   Realistic book page flip
+-------------------------------------------------- */
+
+// Make a temporary, memory-limited copy of an existing page canvas.
+// This does NOT render the PDF again.
+function createFlipSnapshot(sourceCanvas) {
+    if (!sourceCanvas) {
+        throw new Error("Page canvas is not available for page flip.");
+    }
+
+    const maxWidth = 1800;
+
+    const ratio = Math.min(
+        1,
+        maxWidth / sourceCanvas.width
+    );
+
+    const snapshot = document.createElement("canvas");
+
+    snapshot.width = Math.max(
+        1,
+        Math.round(sourceCanvas.width * ratio)
+    );
+
+    snapshot.height = Math.max(
+        1,
+        Math.round(sourceCanvas.height * ratio)
+    );
+
+    const context = snapshot.getContext("2d", {
+        alpha: false
+    });
+
+    context.drawImage(
+        sourceCanvas,
+        0,
+        0,
+        snapshot.width,
+        snapshot.height
+    );
+
+    return snapshot;
+}
+
+
+// Make sure a page has been rendered before using it.
+// Hidden pages are temporarily made visible but not displayed.
+async function ensurePageRenderedForFlip(pageNumber) {
+    const pageData = pageElements.get(pageNumber);
+
+    if (!pageData) {
+        throw new Error(`Page ${pageNumber} does not exist.`);
+    }
+
+    if (pageData.rendered && pageData.canvas) {
+        return;
+    }
+
+    const wasActive =
+        pageData.element.classList.contains("presentation-active");
+
+    const previousVisibility = pageData.element.style.visibility;
+
+    pageData.element.classList.add("presentation-active");
+    pageData.element.style.visibility = "hidden";
+
+    try {
+        await renderPage(pageNumber);
+
+    } finally {
+        pageData.element.style.visibility = previousVisibility;
+
+        if (!wasActive) {
+            pageData.element.classList.remove("presentation-active");
+        }
+    }
+}
+
+
+// Create the temporary book animation layers.
+function createBookFlipStage(fromPageNumber, toPageNumber, direction) {
+    const fromData = pageElements.get(fromPageNumber);
+    const toData = pageElements.get(toPageNumber);
+
+    if (!fromData?.canvas || !toData?.canvas) {
+        throw new Error("Unable to prepare the pages for flipping.");
+    }
+
+    const viewportRect =
+        elements.canvasViewport.getBoundingClientRect();
+
+    const pageRect =
+        fromData.element.getBoundingClientRect();
+
+    const stage = document.createElement("div");
+    stage.className = "book-flip-stage";
+
+    stage.style.left =
+        `${pageRect.left - viewportRect.left}px`;
+
+    stage.style.top =
+        `${pageRect.top - viewportRect.top}px`;
+
+    stage.style.width = `${pageRect.width}px`;
+    stage.style.height = `${pageRect.height}px`;
+
+    stage.style.setProperty(
+        "--book-flip-duration",
+        `${elements.transitionDuration.value}s`
+    );
+
+    // Destination page underneath.
+    const underPage = document.createElement("div");
+    underPage.className = "book-flip-under";
+
+    underPage.appendChild(
+        createFlipSnapshot(toData.canvas)
+    );
+
+    // Current page that will turn.
+    const sheet = document.createElement("div");
+    sheet.className = `book-flip-sheet ${direction}`;
+
+    const front = document.createElement("div");
+    front.className = "book-flip-face book-flip-front";
+
+    front.appendChild(
+        createFlipSnapshot(fromData.canvas)
+    );
+
+    // The reverse side of the turning paper.
+    const back = document.createElement("div");
+    back.className = "book-flip-face book-flip-back";
+
+    sheet.appendChild(front);
+    sheet.appendChild(back);
+
+    stage.appendChild(underPage);
+    stage.appendChild(sheet);
+
+    elements.canvasViewport.appendChild(stage);
+
+    return {
+        stage,
+        sheet
+    };
+}
+
+
+// Animate the current page over the destination page.
+async function playBookPageFlip(targetPageNumber, scrollToPage) {
+    if (isBookFlipRunning) return;
+
+    if (
+        targetPageNumber < 1 ||
+        targetPageNumber > pdf.numPages ||
+        targetPageNumber === selectedPageNumber
+    ) {
+        return;
+    }
+
+    isBookFlipRunning = true;
+
+    const fromPageNumber = selectedPageNumber;
+
+    const direction =
+        targetPageNumber > fromPageNumber
+            ? "flip-next"
+            : "flip-previous";
+
+    let flipStage = null;
+
+    try {
+        // Reuse existing canvases or render a page once if needed.
+        await ensurePageRenderedForFlip(fromPageNumber);
+        await ensurePageRenderedForFlip(targetPageNumber);
+
+        // The selected page must not have changed while preparing.
+        if (selectedPageNumber !== fromPageNumber) {
+            return;
+        }
+
+        const animation = createBookFlipStage(
+            fromPageNumber,
+            targetPageNumber,
+            direction
+        );
+
+        flipStage = animation.stage;
+
+        // Start animation after the browser has painted the layers.
+        await new Promise(resolve => {
+            requestAnimationFrame(() => {
+                animation.sheet.classList.add("is-turning");
+
+                let finished = false;
+
+                const finish = () => {
+                    if (finished) return;
+
+                    finished = true;
+                    resolve();
+                };
+
+                animation.sheet.addEventListener(
+                    "animationend",
+                    finish,
+                    { once: true }
+                );
+
+                // Fallback in case animationend is not fired.
+                setTimeout(
+                    finish,
+                    Number(elements.transitionDuration.value) * 1000 + 250
+                );
+            });
+        });
+
+        // Show the destination page after the turning sheet finishes.
+        selectPage(targetPageNumber, scrollToPage, true);
+
+    } catch (error) {
+        console.error("Book page flip failed:", error);
+
+        // Fall back to normal navigation if the animation cannot run.
+        selectPage(targetPageNumber, scrollToPage, true);
+
+    } finally {
+        if (flipStage) {
+            flipStage.remove();
+        }
+
+        isBookFlipRunning = false;
+    }
+}
+
+
+/* --------------------------------------------------
+   Presentation mode and transitions
+-------------------------------------------------- */
+
+function updatePresentationButton() {
+    elements.presentationToggle.textContent =
+        isPresentationMode ? "▣" : "▶";
+
+    elements.presentationToggle.title =
+        isPresentationMode
+            ? "Exit presentation mode"
+            : "Enter presentation mode";
+
+    elements.presentationToggle.setAttribute(
+        "aria-label",
+        elements.presentationToggle.title
+    );
+}
+
+
+/* Apply the selected transition to a page. */
+
+
+function applyPresentationTransition(pageElement, navigationDirection = null) {
+    const effect = elements.transitionEffect.value;
+    const duration = elements.transitionDuration.value;
+
+    // For Page Flip, use the navigation direction.
+    // For other effects, keep the saved direction setting.
+    const direction =
+        effect === "page-flip" && navigationDirection
+            ? navigationDirection
+            : elements.transitionDirection.value;
+
+    const effectClasses = [
+        "effect-fade",
+        "effect-slide",
+        "effect-zoom",
+        "effect-wipe",
+        "effect-page-flip",
+        "effect-dissolve"
+    ];
+
+    const directionClasses = [
+        "direction-left",
+        "direction-right",
+        "direction-up",
+        "direction-down"
+    ];
+
+    pageElement.classList.remove(
+        ...effectClasses,
+        ...directionClasses
+    );
+
+    pageElement.classList.add("presentation-active");
+
+    pageElement.style.setProperty(
+        "--presentation-duration",
+        `${duration}s`
+    );
+
+    pageElement.classList.add(`effect-${effect}`);
+
+    pageElement.classList.add(`direction-${direction}`);
+
+    // Restart the animation.
+    void pageElement.offsetWidth;
+}
+
+
+
+/* Enter or exit Presentation Mode. */
+
+function togglePresentationMode() {
+    isPresentationMode = !isPresentationMode;
+
+    elements.workspaceBody.classList.toggle(
+        "presentation-mode",
+        isPresentationMode
+    );
+
+    updatePresentationButton();
+
+    // Keep the currently selected page.
+    selectPage(selectedPageNumber, false);
+
+    requestAnimationFrame(() => {
+        if (isPresentationMode) {
+            // Fit the complete PDF page inside the viewport.
+            fitCanvas("all");
+        } else {
+            // Refresh the normal grid layout.
+            updateCanvasTransform();
+        }
+    });
+}
+
+
+
+/* Presentation Mode button. */
+
+elements.presentationToggle.addEventListener(
+    "click",
+    togglePresentationMode
+);
+
+
+/* Transition settings panel. */
+
+elements.transitionSettingsToggle.addEventListener(
+    "click",
+    () => {
+        elements.transitionSettingsPanel.hidden =
+            !elements.transitionSettingsPanel.hidden;
+    }
+);
+
+
+/* Close the settings panel when clicking outside it. */
+
+document.addEventListener("click", (event) => {
+    const clickedInsideSettings =
+        elements.transitionSettingsPanel.contains(event.target) ||
+        elements.transitionSettingsToggle.contains(event.target);
+
+    if (!clickedInsideSettings) {
+        elements.transitionSettingsPanel.hidden = true;
+    }
+});
+
+
+/* Save changes whenever a transition setting changes. */
+
+[
+    elements.transitionEffect,
+    elements.transitionDuration,
+    elements.transitionDirection
+].forEach(control => {
+    control.addEventListener("change", () => {
+        saveViewerPreferences();
+    });
+});
+
+
+/* Preview the selected transition. */
+
+elements.previewTransition.addEventListener("click", () => {
+    if (!pdf || !pageElements.has(selectedPageNumber)) {
+        return;
+    }
+
+    // Enter Presentation Mode if it is not already active.
+    if (!isPresentationMode) {
+        togglePresentationMode();
+    } else {
+        const pageData = pageElements.get(selectedPageNumber);
+
+        applyPresentationTransition(pageData.element);
+    }
+
+    elements.transitionSettingsPanel.hidden = true;
+});
+
+
+updatePresentationButton();
+
 /* --------------------------------------------------
    Mouse wheel zoom
 -------------------------------------------------- */
@@ -287,10 +949,31 @@ elements.fitWidth.addEventListener("click", () => {
 
 elements.gridColumns.addEventListener("change", (event) => {
     updateGridColumns(event.target.value);
+    saveViewerPreferences();
 });
 
 elements.resetZoom.addEventListener("click", resetCanvasZoom);
 
+
+/* --------------------------------------------------
+   Page navigation events
+-------------------------------------------------- */
+
+elements.prevPage.addEventListener("click", () => {
+    goToPage(selectedPageNumber - 1);
+});
+
+elements.nextPage.addEventListener("click", () => {
+    goToPage(selectedPageNumber + 1);
+});
+
+elements.currentPageInput.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+        event.preventDefault();
+        goToPage(elements.currentPageInput.value);
+        elements.currentPageInput.blur();
+    }
+});
 
 /* --------------------------------------------------
    Thumbnail sidebar toggle
@@ -316,6 +999,8 @@ elements.toggleSidebar.addEventListener("click", () => {
             "Hide page thumbnails"
         );
     }
+
+    saveViewerPreferences();
 
 });
 
@@ -348,6 +1033,10 @@ window.addEventListener("keyup", (event) => {
 window.addEventListener("blur", () => {
     isSpacePressed = false;
     stopPanning();
+});
+
+window.addEventListener("pagehide", () => {
+    saveViewerPreferences(true);
 });
 
 
@@ -404,6 +1093,7 @@ elements.canvasViewport.addEventListener(
         lastPointerY = event.clientY;
 
         updateCanvasTransform();
+        saveViewerPreferences();
     }
 );
 
@@ -472,6 +1162,7 @@ async function loadDocument() {
     try {
         const params = new URLSearchParams(window.location.search);
         const documentId = params.get("id");
+        currentDocumentId = documentId;
 
         if (!documentId) {
             throw new Error("Document ID is missing from the URL.");
@@ -536,6 +1227,8 @@ async function loadDocument() {
 
         if (elements.pageCount) {
             elements.pageCount.textContent = `${pdf.numPages} pages`;
+            elements.totalPages.textContent = `/ ${pdf.numPages}`;
+            elements.currentPageInput.max = pdf.numPages;
         }
 
         if (elements.documentMeta) {
@@ -658,6 +1351,11 @@ function createPagePlaceholders() {
 
     observePages();
     observeThumbnails();
+
+    // Restore saved preferences after the grid has been created.
+    requestAnimationFrame(() => {
+        restoreViewerPreferences();
+    });
 }
 
 
@@ -869,24 +1567,117 @@ function releaseThumbnail(pageNumber) {
     pageData.thumbnailStatus.textContent = "Scroll to load";
 }
 
+/* --------------------------------------------------
+   Page navigation controls
+-------------------------------------------------- */
+
+function updatePageNavigationControls() {
+    if (!pdf) return;
+
+    elements.currentPageInput.value = selectedPageNumber;
+    elements.currentPageInput.max = pdf.numPages;
+
+    elements.totalPages.textContent = `/ ${pdf.numPages}`;
+
+    elements.prevPage.disabled = selectedPageNumber <= 1;
+    elements.nextPage.disabled = selectedPageNumber >= pdf.numPages;
+}
+
+
+function goToPage(pageNumber) {
+    if (!pdf) return;
+
+    const requestedPage = Number(pageNumber);
+
+    if (
+        !Number.isInteger(requestedPage) ||
+        requestedPage < 1 ||
+        requestedPage > pdf.numPages
+    ) {
+        elements.currentPageInput.value = selectedPageNumber;
+        return;
+    }
+
+    selectPage(requestedPage, true);
+}
 
 /* --------------------------------------------------
    Select a page
 -------------------------------------------------- */
 
-function selectPage(pageNumber, scrollToPage = false) {
+function selectPage(
+    pageNumber,
+    scrollToPage = false,
+    skipBookFlip = false
+) {
     const pageData = pageElements.get(pageNumber);
 
     if (!pageData) return;
 
+    // Use the real book animation when navigating in presentation mode.
+    if (
+        !skipBookFlip &&
+        isPresentationMode &&
+        elements.transitionEffect.value === "page-flip" &&
+        pageNumber !== selectedPageNumber
+    ) {
+        playBookPageFlip(pageNumber, scrollToPage);
+        return;
+    }
+
+    // Detect navigation direction before changing the selected page.
+    const navigationDirection =
+        pageNumber > selectedPageNumber
+            ? "right"
+            : pageNumber < selectedPageNumber
+                ? "left"
+                : null;
+
     selectedPageNumber = pageNumber;
+    updatePageNavigationControls();
 
     pageElements.forEach((data, number) => {
+        // Update selected thumbnail.
         data.thumbnailItem.classList.toggle(
             "selected",
             number === pageNumber
         );
+
+        // Remove previous presentation classes.
+        data.element.classList.remove(
+            "presentation-active",
+            "effect-fade",
+            "effect-slide",
+            "effect-zoom",
+            "effect-wipe",
+            "effect-page-flip",
+            "effect-dissolve",
+            "direction-left",
+            "direction-right",
+            "direction-up",
+            "direction-down",
+            "book-flip-static"
+        );
     });
+
+        // Apply the selected presentation transition.
+        if (isPresentationMode) {
+            if (
+                skipBookFlip &&
+                elements.transitionEffect.value === "page-flip"
+            ) {
+                // The book animation has already completed.
+                // Do not animate the destination page again.
+                pageData.element.classList.add("presentation-active");
+                pageData.element.classList.add("book-flip-static");
+
+            } else {
+                applyPresentationTransition(
+                    pageData.element,
+                    navigationDirection
+                );
+            }
+        }
 
     /* Keep selected thumbnail visible in its sidebar. */
 
@@ -1292,9 +2083,132 @@ function updateRenderStatus() {
 }
 
 
+
+
+
+
+function setupKeyboardShortcuts() {
+    const PAN_STEP = 60;
+
+    document.addEventListener("keydown", (event) => {
+        const target = event.target;
+
+        // Ignore shortcuts while typing in form fields.
+        if (
+            target instanceof HTMLInputElement ||
+            target instanceof HTMLTextAreaElement ||
+            target instanceof HTMLSelectElement ||
+            target.isContentEditable
+        ) {
+            return;
+        }
+
+        // Do not interfere with browser shortcuts.
+        if (event.ctrlKey || event.altKey || event.metaKey) {
+            return;
+        }
+
+        switch (event.key) {
+
+            // Previous page
+            case "ArrowLeft":
+                event.preventDefault();
+                goToPage(selectedPageNumber - 1);
+                break;
+
+            // Next page
+            case "ArrowRight":
+                event.preventDefault();
+                goToPage(selectedPageNumber + 1);
+                break;
+
+            // Zoom in
+            case "+":
+            case "=":
+                event.preventDefault();
+                zoomAtViewportCenter(canvasScale * ZOOM_STEP);
+                break;
+
+            // Zoom out
+            case "-":
+            case "_":
+                event.preventDefault();
+                zoomAtViewportCenter(canvasScale / ZOOM_STEP);
+                break;
+
+            // Reset zoom
+            case "0":
+                event.preventDefault();
+                resetCanvasZoom();
+                break;
+
+            // Fit all pages: Shift + F
+            case "f":
+            case "F":
+                if (event.shiftKey) {
+                    event.preventDefault();
+                    fitCanvas("all");
+                }
+                break;
+
+            // Fit width: Shift + W
+            // Move canvas up: W
+            case "w":
+            case "W":
+                event.preventDefault();
+
+                if (event.shiftKey) {
+                    fitCanvas("width");
+                } else {
+                    canvasTranslateY += PAN_STEP;
+                    updateCanvasTransform();
+                    saveViewerPreferences();
+                }
+                break;
+
+            // Move canvas left
+            case "a":
+            case "A":
+                event.preventDefault();
+                canvasTranslateX += PAN_STEP;
+                updateCanvasTransform();
+                saveViewerPreferences();
+                break;
+
+            // Move canvas down
+            case "s":
+            case "S":
+                event.preventDefault();
+                canvasTranslateY -= PAN_STEP;
+                updateCanvasTransform();
+                saveViewerPreferences();
+                break;
+
+            // Move canvas right
+            case "d":
+            case "D":
+                event.preventDefault();
+                canvasTranslateX -= PAN_STEP;
+                updateCanvasTransform();
+                saveViewerPreferences();
+                break;
+            case "Escape":
+                if (isPresentationMode) {
+                    event.preventDefault();
+                    togglePresentationMode();
+                }
+                break;
+        }
+    });
+}
+
+
+
+
+
 /* --------------------------------------------------
    Start application
 -------------------------------------------------- */
-
 updateCanvasTransform();
 loadDocument();
+setupKeyboardShortcuts();

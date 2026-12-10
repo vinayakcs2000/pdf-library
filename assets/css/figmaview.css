@@ -562,3 +562,941 @@ body {
 .canvas-controls select:focus {
     outline: 1px solid #888888;
 }
+
+/* Page navigation controls */
+
+.page-navigation {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.page-navigation button {
+    min-width: 28px;
+    height: 28px;
+    cursor: pointer;
+}
+
+.page-navigation input {
+    width: 48px;
+    height: 28px;
+    text-align: center;
+    border: 1px solid #444;
+    border-radius: 5px;
+    background: #252525;
+    color: #fff;
+    outline: none;
+}
+
+.page-navigation input:focus {
+    border-color: #888;
+}
+
+.page-navigation span {
+    color: #aaa;
+    font-size: 12px;
+}
+
+.page-navigation button:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+}
+
+
+
+/* --------------------------------------------------
+   Keyboard shortcuts information tooltip
+-------------------------------------------------- */
+
+.shortcut-help {
+    position: relative;
+    display: flex;
+    align-items: center;
+}
+
+.shortcut-help-button {
+    width: 30px;
+    height: 30px;
+    border: 1px solid #444;
+    border-radius: 50%;
+    background: #252525;
+    color: #ccc;
+    font-size: 17px;
+    cursor: help;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.shortcut-help-button:hover,
+.shortcut-help-button:focus {
+    background: #383838;
+    color: #fff;
+    outline: none;
+}
+
+.shortcut-tooltip {
+    position: absolute;
+    top: calc(100% + 10px);
+    right: 0;
+    width: 245px;
+    padding: 15px;
+    background: #202020;
+    color: #eee;
+    border: 1px solid #444;
+    border-radius: 8px;
+    box-shadow: 0 8px 25px rgba(0, 0, 0, 0.45);
+    z-index: 1000;
+
+    opacity: 0;
+    visibility: hidden;
+    transform: translateY(-5px);
+    transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.shortcut-help:hover .shortcut-tooltip,
+.shortcut-help:focus-within .shortcut-tooltip {
+    opacity: 1;
+    visibility: visible;
+    transform: translateY(0);
+}
+
+.shortcut-tooltip h3 {
+    margin: 0 0 12px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid #444;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.shortcut-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin: 9px 0;
+    font-size: 12px;
+}
+
+.shortcut-row kbd {
+    min-width: 25px;
+    padding: 4px 7px;
+    text-align: center;
+    background: #353535;
+    border: 1px solid #555;
+    border-radius: 4px;
+    color: #fff;
+    font-family: inherit;
+    font-size: 11px;
+}
+
+
+
+/* --------------------------------------------------
+   Fullscreen button
+-------------------------------------------------- */
+
+.fullscreen-toggle {
+    width: 30px;
+    height: 30px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #252525;
+    color: #ccc;
+    border: 1px solid #444;
+    border-radius: 5px;
+    font-size: 20px;
+    cursor: pointer;
+}
+
+.fullscreen-toggle:hover {
+    background: #383838;
+    color: #fff;
+}
+
+:fullscreen .viewer {
+    width: 100%;
+    height: 100%;
+}
+
+
+/* --------------------------------------------------
+   Presentation mode button
+-------------------------------------------------- */
+
+.presentation-toggle {
+    width: 30px;
+    height: 30px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #252525;
+    color: #ccc;
+    border: 1px solid #444;
+    border-radius: 5px;
+    font-size: 14px;
+    cursor: pointer;
+}
+
+.presentation-toggle:hover {
+    background: #383838;
+    color: #fff;
+}
+
+/* --------------------------------------------------
+   Presentation mode layout
+-------------------------------------------------- */
+
+.workspace-body.presentation-mode .thumbnail-sidebar {
+    display: none;
+}
+
+.workspace-body.presentation-mode .canvas-area {
+    width: 100%;
+}
+
+/* Show only the selected PDF page. */
+
+.workspace-body.presentation-mode .pages-grid {
+    display: block;
+    width: 100%;
+    max-width: 1400px;
+    margin: 0 auto;
+}
+
+.workspace-body.presentation-mode .pdf-page {
+    display: none;
+}
+
+.workspace-body.presentation-mode .pdf-page.presentation-active {
+    display: block;
+    width: 100%;
+    max-width: 1100px;
+    margin: 0 auto;
+}
+
+/* Presentation mode fade-in effect */
+
+.workspace-body.presentation-mode .pdf-page.presentation-active {
+    animation: presentationFadeIn 0.45s ease-in-out;
+}
+
+/* --------------------------------------------------
+   Presentation transition settings
+-------------------------------------------------- */
+
+.transition-settings {
+    position: relative;
+    display: flex;
+    align-items: center;
+}
+
+.transition-settings-toggle {
+    height: 30px !important;
+    padding: 0 10px !important;
+    font-size: 11px !important;
+}
+
+.transition-settings-panel {
+    position: absolute;
+    top: calc(100% + 10px);
+    right: 0;
+    width: 230px;
+    padding: 16px;
+    background: #252525;
+    color: #eeeeee;
+    border: 1px solid #505050;
+    border-radius: 8px;
+    box-shadow: 0 8px 25px rgba(0, 0, 0, 0.5);
+    z-index: 2000;
+    letter-spacing: normal;
+}
+
+.transition-settings-panel[hidden] {
+    display: none !important;
+}
+
+.transition-settings-panel h3 {
+    margin-bottom: 14px;
+    font-size: 14px;
+}
+
+.transition-settings-panel label {
+    display: block;
+    margin: 11px 0 5px;
+    color: #bbbbbb;
+    font-size: 11px;
+}
+
+.transition-settings-panel select {
+    width: 100%;
+    height: 32px;
+    padding: 0 8px;
+    background: #383838;
+    color: #ffffff;
+    border: 1px solid #555555;
+    border-radius: 4px;
+    font-size: 12px;
+}
+
+.transition-preview-button {
+    width: 100%;
+    height: 34px !important;
+    margin-top: 16px;
+    background: #315f96 !important;
+    border-color: #477bb7 !important;
+    font-size: 12px !important;
+}
+
+.transition-preview-button:hover {
+    background: #3c75b5 !important;
+}
+
+/* --------------------------------------------------
+   Presentation transition animations
+-------------------------------------------------- */
+
+.workspace-body.presentation-mode .pdf-page.presentation-active {
+    animation-duration: var(--presentation-duration, 0.5s);
+    animation-timing-function: ease-in-out;
+    animation-fill-mode: both;
+    backface-visibility: hidden;
+}
+
+/* 1. Fade */
+
+.workspace-body.presentation-mode
+.pdf-page.presentation-active.effect-fade {
+    animation-name: presentationFade;
+}
+
+@keyframes presentationFade {
+    from {
+        opacity: 0;
+    }
+
+    to {
+        opacity: 1;
+    }
+}
+
+/* 2. Slide */
+
+.workspace-body.presentation-mode
+.pdf-page.presentation-active.effect-slide.direction-left {
+    animation-name: presentationSlideLeft;
+}
+
+.workspace-body.presentation-mode
+.pdf-page.presentation-active.effect-slide.direction-right {
+    animation-name: presentationSlideRight;
+}
+
+.workspace-body.presentation-mode
+.pdf-page.presentation-active.effect-slide.direction-up {
+    animation-name: presentationSlideUp;
+}
+
+.workspace-body.presentation-mode
+.pdf-page.presentation-active.effect-slide.direction-down {
+    animation-name: presentationSlideDown;
+}
+
+@keyframes presentationSlideLeft {
+    from {
+        opacity: 0;
+        transform: translateX(-55px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateX(0);
+    }
+}
+
+@keyframes presentationSlideRight {
+    from {
+        opacity: 0;
+        transform: translateX(55px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateX(0);
+    }
+}
+
+@keyframes presentationSlideUp {
+    from {
+        opacity: 0;
+        transform: translateY(-55px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@keyframes presentationSlideDown {
+    from {
+        opacity: 0;
+        transform: translateY(55px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+/* 3. Zoom */
+
+.workspace-body.presentation-mode
+.pdf-page.presentation-active.effect-zoom {
+    animation-name: presentationZoom;
+}
+
+@keyframes presentationZoom {
+    from {
+        opacity: 0;
+        transform: scale(0.82);
+    }
+
+    to {
+        opacity: 1;
+        transform: scale(1);
+    }
+}
+
+/* 4. Wipe */
+
+.workspace-body.presentation-mode
+.pdf-page.presentation-active.effect-wipe.direction-left {
+    animation-name: presentationWipeLeft;
+}
+
+.workspace-body.presentation-mode
+.pdf-page.presentation-active.effect-wipe.direction-right {
+    animation-name: presentationWipeRight;
+}
+
+.workspace-body.presentation-mode
+.pdf-page.presentation-active.effect-wipe.direction-up {
+    animation-name: presentationWipeUp;
+}
+
+.workspace-body.presentation-mode
+.pdf-page.presentation-active.effect-wipe.direction-down {
+    animation-name: presentationWipeDown;
+}
+
+@keyframes presentationWipeLeft {
+    from { clip-path: inset(0 100% 0 0); }
+    to { clip-path: inset(0 0 0 0); }
+}
+
+@keyframes presentationWipeRight {
+    from { clip-path: inset(0 0 0 100%); }
+    to { clip-path: inset(0 0 0 0); }
+}
+
+@keyframes presentationWipeUp {
+    from { clip-path: inset(100% 0 0 0); }
+    to { clip-path: inset(0 0 0 0); }
+}
+
+@keyframes presentationWipeDown {
+    from { clip-path: inset(0 0 100% 0); }
+    to { clip-path: inset(0 0 0 0); }
+}
+
+/* =========================================
+   5. PAGE FLIP TRANSITIONS
+========================================= */
+
+/* Flip from LEFT */
+.workspace-body.presentation-mode
+.pdf-page.presentation-active.effect-page-flip.direction-left {
+    transform-origin: left center;
+    animation-name: presentationFlipLeft;
+}
+
+/* Flip from RIGHT */
+.workspace-body.presentation-mode
+.pdf-page.presentation-active.effect-page-flip.direction-right {
+    transform-origin: right center;
+    animation-name: presentationFlipRight;
+}
+
+/* Flip from TOP */
+.workspace-body.presentation-mode
+.pdf-page.presentation-active.effect-page-flip.direction-up {
+    transform-origin: center top;
+    animation-name: presentationFlipUp;
+}
+
+/* Flip from BOTTOM */
+.workspace-body.presentation-mode
+.pdf-page.presentation-active.effect-page-flip.direction-down {
+    transform-origin: center bottom;
+    animation-name: presentationFlipDown;
+}
+
+
+/* LEFT FLIP */
+@keyframes presentationFlipLeft {
+    from {
+        opacity: 0;
+        transform: perspective(1600px) rotateY(-75deg);
+    }
+
+    to {
+        opacity: 1;
+        transform: perspective(1600px) rotateY(0deg);
+    }
+}
+
+
+/* RIGHT FLIP */
+@keyframes presentationFlipRight {
+    from {
+        opacity: 0;
+        transform: perspective(1600px) rotateY(75deg);
+    }
+
+    to {
+        opacity: 1;
+        transform: perspective(1600px) rotateY(0deg);
+    }
+}
+
+
+/* UP FLIP */
+@keyframes presentationFlipUp {
+    from {
+        opacity: 0;
+        transform: perspective(1600px) rotateX(65deg);
+    }
+
+    to {
+        opacity: 1;
+        transform: perspective(1600px) rotateX(0deg);
+    }
+}
+
+
+/* DOWN FLIP */
+@keyframes presentationFlipDown {
+    from {
+        opacity: 0;
+        transform: perspective(1600px) rotateX(-65deg);
+    }
+
+    to {
+        opacity: 1;
+        transform: perspective(1600px) rotateX(0deg);
+    }
+}
+
+
+/* COMMON PAGE FLIP SETTINGS */
+.workspace-body.presentation-mode
+.pdf-page.presentation-active.effect-page-flip {
+    backface-visibility: hidden;
+    transform-style: preserve-3d;
+}
+
+
+/* 6. Dissolve */
+
+.workspace-body.presentation-mode
+.pdf-page.presentation-active.effect-dissolve {
+    animation-name: presentationDissolve;
+}
+
+@keyframes presentationDissolve {
+    from {
+        opacity: 0;
+        filter: blur(12px);
+    }
+
+    to {
+        opacity: 1;
+        filter: blur(0);
+    }
+}
+
+/* Respect reduced-motion preference */
+
+@media (prefers-reduced-motion: reduce) {
+    .workspace-body.presentation-mode
+    .pdf-page.presentation-active {
+        animation-duration: 0.01ms !important;
+    }
+}
+
+
+/* =========================================
+   REALISTIC BOOK PAGE FLIP
+========================================= */
+
+.book-flip-stage {
+    position: absolute;
+    z-index: 50;
+    pointer-events: none;
+
+    perspective: 1400px;
+    perspective-origin: 50% 50%;
+    transform-style: preserve-3d;
+}
+
+/* Destination page underneath */
+
+.book-flip-under {
+    position: absolute;
+    inset: 0;
+
+    overflow: hidden;
+    background: #fff;
+
+    box-shadow:
+        0 5px 22px rgba(0, 0, 0, 0.35),
+        inset 0 0 20px rgba(0, 0, 0, 0.10);
+}
+
+.book-flip-under canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+/* Turning paper */
+
+.book-flip-sheet {
+    position: absolute;
+    inset: 0;
+
+    transform-style: preserve-3d;
+    transform-origin: left center;
+}
+
+/* Paper faces */
+
+.book-flip-face {
+    position: absolute;
+    inset: 0;
+
+    overflow: hidden;
+    backface-visibility: hidden;
+
+    border: 1px solid rgba(0, 0, 0, 0.10);
+}
+
+.book-flip-face canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+/* Front page */
+
+.book-flip-front {
+    background: #fff;
+}
+
+/* Reverse side */
+
+.book-flip-back {
+    transform: rotateY(180deg);
+
+    background:
+        linear-gradient(
+            90deg,
+            #c9c2b6 0%,
+            #e8e3d9 15%,
+            #faf8f2 48%,
+            #e9e3d8 85%,
+            #c9c2b6 100%
+        );
+
+    box-shadow:
+        inset 0 0 30px rgba(0, 0, 0, 0.16);
+}
+
+/* Curved-edge light reflection */
+
+.book-flip-sheet::before {
+    content: "";
+
+    position: absolute;
+    inset: 0;
+
+    z-index: 5;
+    pointer-events: none;
+
+    transform: translateZ(2px);
+
+    background:
+        linear-gradient(
+            90deg,
+            transparent 65%,
+            rgba(255, 255, 255, 0.03) 78%,
+            rgba(255, 255, 255, 0.65) 96%,
+            rgba(255, 255, 255, 0.12) 100%
+        );
+
+    opacity: 0;
+}
+
+/* Moving fold shadow */
+
+.book-flip-sheet::after {
+    content: "";
+
+    position: absolute;
+    inset: 0;
+
+    z-index: 6;
+    pointer-events: none;
+
+    transform: translateZ(3px);
+
+    background:
+        linear-gradient(
+            90deg,
+            transparent 35%,
+            rgba(0, 0, 0, 0.04) 55%,
+            rgba(0, 0, 0, 0.24) 78%,
+            rgba(0, 0, 0, 0.38) 100%
+        );
+
+    opacity: 0;
+}
+
+/* Next page */
+
+.book-flip-sheet.flip-next {
+    transform-origin: left center;
+}
+
+.book-flip-sheet.flip-next.is-turning {
+    animation:
+        bookTurnNext
+        var(--book-flip-duration, 0.8s)
+        cubic-bezier(0.55, 0.05, 0.25, 1)
+        forwards;
+}
+
+/* Previous page */
+
+.book-flip-sheet.flip-previous {
+    transform-origin: right center;
+}
+
+.book-flip-sheet.flip-previous::before {
+    transform: translateZ(2px) scaleX(-1);
+}
+
+.book-flip-sheet.flip-previous::after {
+    transform: translateZ(3px) scaleX(-1);
+}
+
+.book-flip-sheet.flip-previous.is-turning {
+    animation:
+        bookTurnPrevious
+        var(--book-flip-duration, 0.8s)
+        cubic-bezier(0.55, 0.05, 0.25, 1)
+        forwards;
+}
+
+/* Reflection animation */
+
+.book-flip-sheet.is-turning::before {
+    animation:
+        bookEdgeLight
+        var(--book-flip-duration, 0.8s)
+        ease-in-out
+        forwards;
+}
+
+/* Shadow animation */
+
+.book-flip-sheet.is-turning::after {
+    animation:
+        bookFoldShadow
+        var(--book-flip-duration, 0.8s)
+        ease-in-out
+        forwards;
+}
+
+/* =========================================
+   NEXT PAGE - RIGHT TO LEFT
+========================================= */
+
+@keyframes bookTurnNext {
+
+    0% {
+        transform:
+            rotateY(0deg)
+            rotateZ(0deg)
+            scaleX(1);
+    }
+
+    18% {
+        transform:
+            rotateY(-18deg)
+            rotateZ(-1deg)
+            scaleX(0.99);
+    }
+
+    38% {
+        transform:
+            rotateY(-65deg)
+            rotateZ(-2deg)
+            scaleX(0.94);
+    }
+
+    58% {
+        transform:
+            rotateY(-112deg)
+            rotateZ(1deg)
+            scaleX(0.90);
+    }
+
+    78% {
+        transform:
+            rotateY(-158deg)
+            rotateZ(0.5deg)
+            scaleX(0.96);
+    }
+
+    100% {
+        transform:
+            rotateY(-180deg)
+            rotateZ(0deg)
+            scaleX(1);
+    }
+}
+
+/* =========================================
+   PREVIOUS PAGE - LEFT TO RIGHT
+========================================= */
+
+@keyframes bookTurnPrevious {
+
+    0% {
+        transform:
+            rotateY(0deg)
+            rotateZ(0deg)
+            scaleX(1);
+    }
+
+    18% {
+        transform:
+            rotateY(18deg)
+            rotateZ(1deg)
+            scaleX(0.99);
+    }
+
+    38% {
+        transform:
+            rotateY(65deg)
+            rotateZ(2deg)
+            scaleX(0.94);
+    }
+
+    58% {
+        transform:
+            rotateY(112deg)
+            rotateZ(-1deg)
+            scaleX(0.90);
+    }
+
+    78% {
+        transform:
+            rotateY(158deg)
+            rotateZ(-0.5deg)
+            scaleX(0.96);
+    }
+
+    100% {
+        transform:
+            rotateY(180deg)
+            rotateZ(0deg)
+            scaleX(1);
+    }
+}
+
+/* =========================================
+   FOLD LIGHT
+========================================= */
+
+@keyframes bookEdgeLight {
+
+    0% {
+        opacity: 0;
+    }
+
+    25% {
+        opacity: 0.25;
+    }
+
+    48% {
+        opacity: 1;
+    }
+
+    72% {
+        opacity: 0.45;
+    }
+
+    100% {
+        opacity: 0;
+    }
+}
+
+/* =========================================
+   FOLD SHADOW
+========================================= */
+
+@keyframes bookFoldShadow {
+
+    0% {
+        opacity: 0;
+    }
+
+    25% {
+        opacity: 0.35;
+    }
+
+    48% {
+        opacity: 0.85;
+    }
+
+    70% {
+        opacity: 0.5;
+    }
+
+    100% {
+        opacity: 0;
+    }
+}
+
+/* Destination page must not replay another animation */
+
+.workspace-body.presentation-mode
+.pdf-page.presentation-active.book-flip-static {
+    animation: none !important;
+}
+
+/* Accessibility */
+
+@media (prefers-reduced-motion: reduce) {
+
+    .book-flip-sheet.is-turning,
+    .book-flip-sheet.is-turning::before,
+    .book-flip-sheet.is-turning::after {
+        animation-duration: 0.01ms !important;
+    }
+}
