@@ -79,13 +79,20 @@ const MAX_CONCURRENT_THUMBNAIL_RENDERS = 1;
  * Each main PDF page is rendered once.
  * Zooming enlarges the existing high-resolution canvas.
  */
-const RENDER_QUALITY_MULTIPLIER = 1.25;
-const MAX_PAGE_CANVAS_PIXELS = 32_000_000;
-const MAX_PAGE_CANVAS_DIMENSION = 16_000;
+// const RENDER_QUALITY_MULTIPLIER = 1.25;
+// const MAX_PAGE_CANVAS_PIXELS = 32_000_000;
+// const MAX_PAGE_CANVAS_DIMENSION = 16_000;
+
+
+const RENDER_QUALITY_MULTIPLIER = 1.1;
+const MAX_PAGE_CANVAS_PIXELS = 16_000_000;
+const MAX_PAGE_CANVAS_DIMENSION = 12_000;
 
 const MIN_ZOOM = 0.050;
 
 const ZOOM_STEP = 1.2;
+
+const MAX_FLIP_SNAPSHOT_CACHE = 8;
 
 let pdf = null;
 let pdfjsLib = null;
@@ -446,6 +453,8 @@ function fitCanvas(mode) {
     const gridWidth = grid.offsetWidth;
     const gridHeight = grid.offsetHeight;
 
+
+
     if (
         !availableWidth ||
         !availableHeight ||
@@ -661,6 +670,76 @@ function createFlipSnapshot(sourceCanvas, maxWidth = 1400) {
     return snapshot;
 }
 
+// Return a cached JPEG snapshot or create it once.
+function getFlipSnapshotUrl(pageNumber) {
+    const pageData = pageElements.get(pageNumber);
+
+    if (!pageData?.canvas) {
+        throw new Error(
+            `Page ${pageNumber} canvas is not available.`
+        );
+    }
+
+    // Reuse an existing snapshot.
+    if (pageData.flipSnapshotUrl) {
+        pageData.flipSnapshotLastUsed = Date.now();
+
+        return pageData.flipSnapshotUrl;
+    }
+
+    // Create a snapshot only the first time.
+    const snapshot = createFlipSnapshot(pageData.canvas);
+
+    let imageUrl;
+
+    try {
+        imageUrl = snapshot.toDataURL("image/jpeg", 0.90);
+    } finally {
+        snapshot.width = 0;
+        snapshot.height = 0;
+    }
+
+    pageData.flipSnapshotUrl = imageUrl;
+    pageData.flipSnapshotLastUsed = Date.now();
+
+    // Keep the cache limited to the most recently used pages.
+    const cachedPages = [];
+
+    pageElements.forEach((data, number) => {
+        if (data.flipSnapshotUrl) {
+            cachedPages.push({
+                pageNumber: number,
+                lastUsed: data.flipSnapshotLastUsed
+            });
+        }
+    });
+
+    if (cachedPages.length > MAX_FLIP_SNAPSHOT_CACHE) {
+        cachedPages.sort((a, b) => a.lastUsed - b.lastUsed);
+
+        const removeCount =
+            cachedPages.length - MAX_FLIP_SNAPSHOT_CACHE;
+
+        for (let i = 0; i < removeCount; i++) {
+            const oldPage = pageElements.get(
+                cachedPages[i].pageNumber
+            );
+
+            if (oldPage) {
+                oldPage.flipSnapshotUrl = null;
+                oldPage.flipSnapshotLastUsed = 0;
+            }
+        }
+    }
+
+    console.log(
+        `Page ${pageNumber} flip snapshot:`,
+        pageData.flipSnapshotUrl ? "Cached" : "Created"
+    );
+
+    return imageUrl;
+}
+
 
 function createBlankFlipPage(width, height) {
     const canvas = document.createElement("canvas");
@@ -689,13 +768,42 @@ async function ensurePageRenderedForFlip(pageNumber) {
 
     const wasActive =
         pageData.element.classList.contains("presentation-active");
+
     const previousVisibility = pageData.element.style.visibility;
 
     pageData.element.classList.add("presentation-active");
     pageData.element.style.visibility = "hidden";
 
     try {
-        await renderPage(pageNumber);
+        // If another process is already rendering this page,
+        // wait for that rendering operation to finish.
+        if (pageData.rendering) {
+            const startTime = Date.now();
+            const timeout = 30000;
+
+            while (pageData.rendering) {
+                if (Date.now() - startTime > timeout) {
+                    throw new Error(
+                        `Page ${pageNumber} rendering timed out.`
+                    );
+                }
+
+                await new Promise(resolve =>
+                    setTimeout(resolve, 50)
+                );
+            }
+
+        } else {
+            await renderPage(pageNumber);
+        }
+
+        // Confirm that the actual canvas is ready.
+        if (!pageData.rendered || !pageData.canvas) {
+            throw new Error(
+                `Page ${pageNumber} canvas is not ready.`
+            );
+        }
+
     } finally {
         pageData.element.style.visibility = previousVisibility;
 
@@ -789,6 +897,20 @@ async function createPageFlipAnimation(
 ) {
     const PageFlip = await loadPageFlipLibrary();
 
+    // Make sure every page involved in this turn is rendered before
+    // checking the current page canvas or reading its dimensions.
+    const uniquePageNumbers = [...new Set(
+        pageNumbers.filter(number =>
+            Number.isInteger(number) &&
+            number >= 1 &&
+            number <= pdf.numPages
+        )
+    )];
+
+    await Promise.all(
+        uniquePageNumbers.map(ensurePageRenderedForFlip)
+    );
+
     const firstPageData = pageElements.get(fromStart);
 
     if (!firstPageData?.canvas) {
@@ -802,18 +924,6 @@ async function createPageFlipAnimation(
         throw new Error("The page dimensions are not available.");
     }
 
-    const uniquePageNumbers = [...new Set(
-        pageNumbers.filter(number =>
-            Number.isInteger(number) &&
-            number >= 1 &&
-            number <= pdf.numPages
-        )
-    )];
-
-    await Promise.all(
-        uniquePageNumbers.map(ensurePageRenderedForFlip)
-    );
-
     const imageUrls = [];
 
     for (const pageNumber of pageNumbers) {
@@ -824,14 +934,10 @@ async function createPageFlipAnimation(
                 throw new Error(`Page ${pageNumber} is not ready.`);
             }
 
-            const snapshot = createFlipSnapshot(pageData.canvas);
+            imageUrls.push(
+                getFlipSnapshotUrl(pageNumber)
+            );
 
-            try {
-                imageUrls.push(snapshot.toDataURL("image/jpeg", 0.90));
-            } finally {
-                snapshot.width = 0;
-                snapshot.height = 0;
-            }
         } else {
             const blank = createBlankFlipPage(
                 firstPageData.canvas.width,
@@ -1771,6 +1877,8 @@ function createPagePlaceholders() {
 
             canvas: null,
             textLayer: null,
+            flipSnapshotUrl: null,
+            flipSnapshotLastUsed: 0,
             ocrTextLayer: null,
             rendered: false,
             rendering: false,
