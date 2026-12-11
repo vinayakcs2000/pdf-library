@@ -1548,3 +1548,48 @@ a {
     background: #6557c7;
     transform: translateY(-1px);
 }
+
+
+/* =========================================
+   UPLOAD PDF BUTTON
+========================================= */
+
+.section-heading {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
+}
+
+.upload-page-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 9px;
+    padding: 11px 18px;
+    border-radius: 8px;
+    background: #5268d8;
+    color: #ffffff;
+    text-decoration: none;
+    font-size: 14px;
+    font-weight: 600;
+    white-space: nowrap;
+    transition: background 0.2s ease, transform 0.2s ease;
+}
+
+.upload-page-btn:hover {
+    background: #4055c0;
+    transform: translateY(-1px);
+}
+
+.upload-page-btn span {
+    font-size: 19px;
+    line-height: 1;
+}
+
+@media (max-width: 550px) {
+    .section-heading {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+}

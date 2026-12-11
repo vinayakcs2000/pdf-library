@@ -1571,32 +1571,59 @@ async function loadDocument() {
     try {
         const params = new URLSearchParams(window.location.search);
         const documentId = params.get("id");
+
         currentDocumentId = documentId;
 
         if (!documentId) {
             throw new Error("Document ID is missing from the URL.");
         }
 
-        if (!window.DocumentAccess) {
-            throw new Error("Document access system is unavailable.");
+        if (!window.UploadedPdfDB) {
+            throw new Error("Uploaded PDF storage is unavailable.");
         }
 
-        const documentData =
-            await window.DocumentAccess.getDocument(documentId);
+        // First check whether this is a locally uploaded PDF.
+        const uploadedRecord =
+            await window.UploadedPdfDB.getUploadedPdf(documentId);
 
-        if (documentData.type !== "pdf") {
-            throw new Error("This viewer supports PDF documents only.");
-        }
+        let documentData;
+        const isUploadedPdf = Boolean(uploadedRecord);
 
-        if (documentData.preview !== true) {
-            throw new Error("Preview is not enabled for this document.");
-        }
+        if (isUploadedPdf) {
+            // Uploaded PDFs do not need a catalog entry or password check.
+            documentData = {
+                id: uploadedRecord.id,
+                title: uploadedRecord.name,
+                category: "Uploaded PDF",
+                type: "pdf",
+                preview: true
+            };
 
-        const allowed =
-            await window.DocumentAccess.requestAccess(documentData);
+            console.log("Opening locally uploaded PDF:", uploadedRecord.name);
 
-        if (!allowed) {
-            throw new Error("Document access was cancelled or denied.");
+        } else {
+            // Existing catalog document process.
+            if (!window.DocumentAccess) {
+                throw new Error("Document access system is unavailable.");
+            }
+
+            documentData =
+                await window.DocumentAccess.getDocument(documentId);
+
+            if (documentData.type !== "pdf") {
+                throw new Error("This viewer supports PDF documents only.");
+            }
+
+            if (documentData.preview !== true) {
+                throw new Error("Preview is not enabled for this document.");
+            }
+
+            const allowed =
+                await window.DocumentAccess.requestAccess(documentData);
+
+            if (!allowed) {
+                throw new Error("Document access was cancelled or denied.");
+            }
         }
 
         if (elements.documentTitle) {
@@ -1608,29 +1635,43 @@ async function loadDocument() {
                 documentData.category || "PDF Document";
         }
 
-        if (!documentData.file) {
-            throw new Error(
-                `PDF file path is missing for document: ${documentId}`
-            );
-        }
-
-        const fileUrl = new URL(
-            documentData.file,
-            document.baseURI
-        ).href;
-
-        console.log("PDF file path:", documentData.file);
-        console.log("Resolved PDF URL:", fileUrl);
-
         const pdfjsLib = await initializePDFJS();
 
         if (elements.renderStatus) {
             elements.renderStatus.textContent = "Opening PDF...";
         }
 
-        const loadingTask = pdfjsLib.getDocument({
-            url: fileUrl
-        });
+        let loadingTask;
+
+        if (isUploadedPdf) {
+            // Read a fresh ArrayBuffer for PDF.js.
+            const pdfData = new Uint8Array(
+                await uploadedRecord.blob.arrayBuffer()
+            );
+
+            loadingTask = pdfjsLib.getDocument({
+                data: pdfData
+            });
+
+        } else {
+            if (!documentData.file) {
+                throw new Error(
+                    `PDF file path is missing for document: ${documentId}`
+                );
+            }
+
+            const fileUrl = new URL(
+                documentData.file,
+                document.baseURI
+            ).href;
+
+            console.log("PDF file path:", documentData.file);
+            console.log("Resolved PDF URL:", fileUrl);
+
+            loadingTask = pdfjsLib.getDocument({
+                url: fileUrl
+            });
+        }
 
         pdf = await loadingTask.promise;
 
@@ -1652,6 +1693,7 @@ async function loadDocument() {
         showError(error.message || "Unable to open PDF document.");
     }
 }
+
 
 
 /* --------------------------------------------------

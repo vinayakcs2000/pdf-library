@@ -2602,6 +2602,11 @@ window.addEventListener("resize", () => {
    INITIALIZATION
 ========================================= */
 
+
+/* =========================================
+   INITIALIZATION
+========================================= */
+
 async function initialize() {
 
     if (!documentId) {
@@ -2612,54 +2617,105 @@ async function initialize() {
     }
 
     try {
-        const response = await fetch("./data/documents.json");
-
-        if (!response.ok) {
-            throw new Error("Cannot load document configuration.");
+        if (!window.UploadedPdfDB) {
+            throw new Error("Uploaded PDF storage is unavailable.");
         }
 
-        const documents = await response.json();
+        // First check whether the document is stored in IndexedDB.
+        const uploadedRecord =
+            await window.UploadedPdfDB.getUploadedPdf(documentId);
 
-        // Find the selected document
-        const doc = documents.find(item => item.id === documentId);
+        const isUploadedPdf = Boolean(uploadedRecord);
 
-        if (!doc) {
-            throw new Error("PDF document not found.");
-        }
+        let doc;
 
-        // Check password before loading PDF
-        const allowed = await window.DocumentAccess.requestAccess(doc);
+        if (isUploadedPdf) {
+            // Create the document information used by the existing reader.
+            doc = {
+                id: uploadedRecord.id,
+                title: uploadedRecord.name,
+                category: "Uploaded PDF",
+                type: "pdf"
+            };
 
-        if (!allowed) {
-            elements.loading.classList.add("hidden");
-            elements.error.classList.remove("hidden");
-            elements.error.textContent =
-                "Access denied. Correct password required.";
+        } else {
+            // Existing catalog document process.
+            const response = await fetch("./data/documents.json");
 
-            return;
+            if (!response.ok) {
+                throw new Error("Cannot load document configuration.");
+            }
+
+            const documents = await response.json();
+
+            doc = documents.find(item => item.id === documentId);
+
+            if (!doc) {
+                throw new Error("PDF document not found.");
+            }
+
+            // Existing password protection check.
+            const allowed =
+                await window.DocumentAccess.requestAccess(doc);
+
+            if (!allowed) {
+                elements.loading.classList.add("hidden");
+                elements.error.classList.remove("hidden");
+                elements.error.textContent =
+                    "Access denied. Correct password required.";
+
+                return;
+            }
         }
 
         elements.title.textContent = doc.title;
-        elements.download.href = doc.file;
-        elements.download.download = doc.file.split("/").pop();
 
-        // Require password when downloading
-        elements.download.dataset.documentDownload = "";
-        elements.download.dataset.documentId = doc.id;
-        
+        if (isUploadedPdf) {
+            // Uploaded PDFs use a local browser URL for downloading.
+            elements.download.href =
+                URL.createObjectURL(uploadedRecord.blob);
 
+            elements.download.download = uploadedRecord.name;
 
-        
+            // Do not trigger the catalog password-protected download handler.
+            delete elements.download.dataset.documentDownload;
+            delete elements.download.dataset.documentId;
+
+        } else {
+            // Existing catalog download behaviour.
+            elements.download.href = doc.file;
+            elements.download.download = doc.file.split("/").pop();
+
+            // Require password when downloading.
+            elements.download.dataset.documentDownload = "";
+            elements.download.dataset.documentId = doc.id;
+        }
+
         rememberRecent(doc.id);
         loadSettings();
 
-        const loadingTask = pdfjsLib.getDocument({
-            url: doc.file,
-            disableRange: false,
-            disableStream: true,
-            disableAutoFetch: true,
-            rangeChunkSize: 256 * 1024
-        });
+        let loadingTask;
+
+        if (isUploadedPdf) {
+            // Pass the PDF data directly to PDF.js.
+            const pdfData = new Uint8Array(
+                await uploadedRecord.blob.arrayBuffer()
+            );
+
+            loadingTask = pdfjsLib.getDocument({
+                data: pdfData
+            });
+
+        } else {
+            // Existing PDF loading configuration.
+            loadingTask = pdfjsLib.getDocument({
+                url: doc.file,
+                disableRange: false,
+                disableStream: true,
+                disableAutoFetch: true,
+                rangeChunkSize: 256 * 1024
+            });
+        }
 
         loadingTask.onProgress = ({ loaded, total }) => {
             if (total) {
@@ -2668,8 +2724,7 @@ async function initialize() {
                 elements.loading.textContent =
                     `Loading PDF... ${percent}%`;
             } else {
-                elements.loading.textContent =
-                    "Loading PDF...";
+                elements.loading.textContent = "Loading PDF...";
             }
         };
 
@@ -2725,5 +2780,6 @@ async function initialize() {
             `Unable to open PDF: ${error.message}`;
     }
 }
+
 
 initialize();
