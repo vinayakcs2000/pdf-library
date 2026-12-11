@@ -61,6 +61,13 @@ const elements = {
     ocrClearAll: document.getElementById("ocrClearAll"),
     ocrStatus: document.getElementById("ocrStatus"),
     ocrOutput: document.getElementById("ocrOutput"),
+        // Document search
+    documentSearchForm: document.getElementById("documentSearchForm"),
+    documentSearchInput: document.getElementById("documentSearchInput"),
+    documentSearchButton: document.getElementById("documentSearchButton"),
+    documentSearchClear: document.getElementById("documentSearchClear"),
+    documentSearchStatus: document.getElementById("documentSearchStatus"),
+    documentSearchResults: document.getElementById("documentSearchResults"),
 };
 
 const MAX_CONCURRENT_RENDERS = 2;
@@ -109,6 +116,12 @@ let canvasTranslateX = 0;
 let canvasTranslateY = 0;
 
 let currentDocumentId = null;
+
+// Document search state
+let documentSearchResults = [];
+let activeSearchQuery = "";
+let activeSearchResultIndex = -1;
+
 let preferenceSaveTimer = null;
 let isRestoringPreferences = false;
 
@@ -2802,6 +2815,330 @@ function getOcrRecordId(pageNumber) {
     return `${currentDocumentId}:${pageNumber}`;
 }
 
+
+
+/* =========================================
+   DOCUMENT SEARCH
+   Searches native PDF text and saved OCR text.
+========================================= */
+
+function normalizeSearchText(value) {
+    return String(value || "")
+        .toLowerCase()
+        .replace(/\s+/g, " ")
+        .trim();
+}
+
+function createSearchSnippet(text, query) {
+    const normalizedText = String(text || "").replace(/\s+/g, " ").trim();
+    const lowerText = normalizedText.toLowerCase();
+    const position = lowerText.indexOf(query.toLowerCase());
+
+    if (position === -1) {
+        return normalizedText.slice(0, 140);
+    }
+
+    const start = Math.max(0, position - 65);
+    const end = Math.min(normalizedText.length, position + query.length + 75);
+
+    return (
+        (start > 0 ? "..." : "") +
+        normalizedText.slice(start, end) +
+        (end < normalizedText.length ? "..." : "")
+    );
+}
+
+function countSearchMatches(text, query) {
+    const source = normalizeSearchText(text);
+    const search = normalizeSearchText(query);
+
+    if (!source || !search) return 0;
+
+    let count = 0;
+    let position = 0;
+
+    while ((position = source.indexOf(search, position)) !== -1) {
+        count++;
+        position += search.length;
+    }
+
+    return count;
+}
+
+async function getNativePdfText(pageNumber) {
+    const page = await pdf.getPage(pageNumber);
+    const textContent = await page.getTextContent();
+
+    return (textContent.items || [])
+        .filter(item => typeof item.str === "string")
+        .map(item => item.str)
+        .join(" ")
+        .replace(/\s+/g, " ")
+        .trim();
+}
+
+async function searchDocument(query) {
+    const search = String(query || "").trim();
+
+    if (!search) {
+        documentSearchResults = [];
+        activeSearchQuery = "";
+        activeSearchResultIndex = -1;
+
+        renderDocumentSearchResults();
+
+        elements.documentSearchStatus.textContent =
+            "Enter text to search this document.";
+
+        return;
+    }
+
+    if (!pdf) {
+        elements.documentSearchStatus.textContent =
+            "The PDF document is not ready.";
+
+        return;
+    }
+
+    activeSearchQuery = search;
+    activeSearchResultIndex = -1;
+
+    documentSearchResults = [];
+
+    elements.documentSearchResults.replaceChildren();
+
+    elements.documentSearchStatus.textContent =
+        "Searching PDF and OCR text...";
+
+    if (elements.documentSearchButton) {
+        elements.documentSearchButton.disabled = true;
+    }
+
+    try {
+        for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber++) {
+            const nativeText = await getNativePdfText(pageNumber);
+
+            // Read any OCR text already saved for this page.
+            const ocrRecord = await getOcrRecord(pageNumber);
+            const ocrText = ocrRecord?.text || "";
+
+            const nativeMatches = countSearchMatches(nativeText, search);
+            const ocrMatches = countSearchMatches(ocrText, search);
+
+            if (nativeMatches > 0 || ocrMatches > 0) {
+                const sources = [];
+
+                if (nativeMatches > 0) sources.push("PDF text");
+                if (ocrMatches > 0) sources.push("OCR");
+
+                const snippetSource =
+                    nativeMatches > 0 ? nativeText : ocrText;
+
+                documentSearchResults.push({
+                    pageNumber,
+                    nativeMatches,
+                    ocrMatches,
+                    sources,
+                    snippet: createSearchSnippet(snippetSource, search)
+                });
+            }
+        }
+
+        renderDocumentSearchResults();
+
+        const totalMatches = documentSearchResults.reduce(
+            (total, result) =>
+                total + result.nativeMatches + result.ocrMatches,
+            0
+        );
+
+        elements.documentSearchStatus.textContent =
+            documentSearchResults.length
+                ? `${totalMatches} match(es) found on ${documentSearchResults.length} page(s).`
+                : `No results found for "${search}".`;
+
+    } catch (error) {
+        console.error("Document search failed:", error);
+
+        elements.documentSearchStatus.textContent =
+            "Search failed. Please try again.";
+
+    } finally {
+        if (elements.documentSearchButton) {
+            elements.documentSearchButton.disabled = false;
+        }
+    }
+}
+
+function renderDocumentSearchResults() {
+    if (!elements.documentSearchResults) return;
+
+    elements.documentSearchResults.replaceChildren();
+
+    documentSearchResults.forEach((result, index) => {
+        const button = document.createElement("button");
+
+        button.type = "button";
+        button.className = "document-search-result";
+        button.dataset.resultIndex = String(index);
+
+        const pageLabel = document.createElement("span");
+        pageLabel.className = "document-search-result-page";
+        pageLabel.textContent =
+            `Page ${result.pageNumber} · ${result.sources.join(" + ")}`;
+
+        const snippet = document.createElement("span");
+        snippet.className = "document-search-result-snippet";
+        snippet.textContent = result.snippet;
+
+        button.append(pageLabel, snippet);
+
+        button.addEventListener("click", () => {
+            openDocumentSearchResult(index);
+        });
+
+        elements.documentSearchResults.appendChild(button);
+    });
+}
+
+
+function clearDocumentSearchHighlights() {
+    document.querySelectorAll(
+        ".pdf-text-layer .search-hit, " +
+        ".ocr-text-layer .ocr-word.search-hit, " +
+        ".search-hit-active"
+    ).forEach(element => {
+        element.classList.remove("search-hit", "search-hit-active");
+    });
+}
+
+function highlightSearchMatches(pageNumber, query) {
+    const pageData = pageElements.get(pageNumber);
+
+    if (!pageData) return;
+
+    const words = normalizeSearchText(query)
+        .split(" ")
+        .filter(Boolean);
+
+    // Highlight matching native PDF text spans.
+    if (pageData.textLayer) {
+        const spans = pageData.textLayer.querySelectorAll("span");
+
+        spans.forEach(span => {
+            const spanText = normalizeSearchText(span.textContent);
+
+            if (words.some(word => spanText.includes(word))) {
+                span.classList.add("search-hit");
+            }
+        });
+    }
+
+    // Highlight matching OCR words.
+    if (pageData.ocrTextLayer) {
+        const ocrWords =
+            pageData.ocrTextLayer.querySelectorAll(".ocr-word");
+
+        ocrWords.forEach(wordElement => {
+            const wordText = normalizeSearchText(wordElement.textContent);
+
+            if (words.some(word => wordText.includes(word))) {
+                wordElement.classList.add("search-hit");
+            }
+        });
+    }
+}
+
+async function openDocumentSearchResult(index) {
+    const result = documentSearchResults[index];
+
+    if (!result) return;
+
+    activeSearchResultIndex = index;
+
+    clearDocumentSearchHighlights();
+
+    // Use the viewer's existing page navigation.
+    goToPage(result.pageNumber);
+
+    try {
+        // Make sure the selected page's native text layer is available.
+        await renderPage(result.pageNumber);
+
+        // Restore the saved OCR overlay if OCR exists for this page.
+        const ocrRecord = await getOcrRecord(result.pageNumber);
+
+        if (ocrRecord) {
+            renderOcrTextLayer(result.pageNumber, ocrRecord);
+        }
+
+        highlightSearchMatches(
+            result.pageNumber,
+            activeSearchQuery
+        );
+
+        const pageData = pageElements.get(result.pageNumber);
+
+        if (pageData) {
+            pageData.element.scrollIntoView({
+                behavior: "smooth",
+                block: "center"
+            });
+        }
+
+        const resultButtons =
+            elements.documentSearchResults.querySelectorAll(
+                ".document-search-result"
+            );
+
+        resultButtons.forEach((button, buttonIndex) => {
+            button.classList.toggle(
+                "search-result-active",
+                buttonIndex === index
+            );
+        });
+
+    } catch (error) {
+        console.error("Unable to open search result:", error);
+    }
+}
+
+function clearDocumentSearch() {
+    activeSearchQuery = "";
+    activeSearchResultIndex = -1;
+    documentSearchResults = [];
+
+    clearDocumentSearchHighlights();
+
+    if (elements.documentSearchInput) {
+        elements.documentSearchInput.value = "";
+    }
+
+    if (elements.documentSearchResults) {
+        elements.documentSearchResults.replaceChildren();
+    }
+
+    if (elements.documentSearchStatus) {
+        elements.documentSearchStatus.textContent =
+            "Search native PDF text and saved OCR text.";
+    }
+}
+
+function setupDocumentSearch() {
+    if (!elements.documentSearchForm) return;
+
+    elements.documentSearchForm.addEventListener("submit", event => {
+        event.preventDefault();
+        searchDocument(elements.documentSearchInput.value);
+    });
+
+    elements.documentSearchClear?.addEventListener(
+        "click",
+        clearDocumentSearch
+    );
+}
+
+
 async function getOcrRecord(pageNumber) {
     const db = await openOcrDatabase();
     return new Promise((resolve, reject) => {
@@ -3046,6 +3383,7 @@ async function runOcr(mode) {
             : [selectedPageNumber];
         let processed = 0;
         let skipped = 0;
+        let ocrCompleted = false;
         for (const pageNumber of pages) {
             const saved = await getOcrRecord(pageNumber);
             if (mode === "all" && saved) {
@@ -3056,6 +3394,7 @@ async function runOcr(mode) {
             if (text) processed++;
         }
         await showOcrForPage(selectedPageNumber);
+        ocrCompleted = true;
         setOcrStatus(mode === "all"
             ? `OCR finished. ${processed} page(s) processed; ${skipped} already had saved OCR.`
             : `OCR finished for page ${selectedPageNumber}.`);
@@ -3070,6 +3409,11 @@ async function runOcr(mode) {
             ocrWorker = null;
         }
         setOcrBusy(false);
+
+        // Refresh existing search results after OCR processing.
+        if (ocrCompleted && activeSearchQuery) {
+            await searchDocument(activeSearchQuery);
+        }
     }
 }
 
@@ -3136,5 +3480,6 @@ selectPage = function(pageNumber, ...args) {
     return result;
 };
 
+setupDocumentSearch();
 loadDocument();
 setupKeyboardShortcuts();

@@ -1514,3 +1514,135 @@ body {
     color: transparent;
     background: rgba(50, 130, 255, 0.4);
 }
+
+
+
+/* =========================================
+   DOCUMENT SEARCH PANEL
+========================================= */
+
+.document-search-panel {
+    flex: 0 0 auto;
+    width: 100%;
+    padding: 12px 18px;
+    background: #252525;
+    border-bottom: 1px solid #444;
+    color: #eee;
+    font-family: Arial, Helvetica, sans-serif;
+}
+
+.document-search-panel[hidden] {
+    display: none;
+}
+
+.document-search-form {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.document-search-form input {
+    flex: 1 1 240px;
+    min-width: 0;
+    padding: 9px 11px;
+    border: 1px solid #555;
+    border-radius: 5px;
+    outline: none;
+    background: #191919;
+    color: #fff;
+    font-size: 13px;
+}
+
+.document-search-form input:focus {
+    border-color: #78aef5;
+}
+
+.document-search-form button {
+    padding: 8px 13px;
+    border: 1px solid #555;
+    border-radius: 5px;
+    background: #383838;
+    color: #eee;
+    cursor: pointer;
+    font-size: 12px;
+}
+
+.document-search-form button:hover {
+    background: #4a4a4a;
+}
+
+.document-search-status {
+    margin-top: 9px;
+    color: #aaa;
+    font-size: 12px;
+}
+
+.document-search-results {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 9px;
+    max-height: 220px;
+    overflow-y: auto;
+}
+
+.document-search-result {
+    padding: 9px 11px;
+    border: 1px solid #444;
+    border-radius: 5px;
+    background: #191919;
+    color: #eee;
+    cursor: pointer;
+    text-align: left;
+}
+
+.document-search-result:hover {
+    background: #333;
+    border-color: #777;
+}
+
+.document-search-result-page {
+    display: block;
+    margin-bottom: 4px;
+    color: #91bfff;
+    font-size: 11px;
+    font-weight: 600;
+}
+
+.document-search-result-snippet {
+    display: block;
+    color: #ddd;
+    font-size: 12px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+
+/* =========================================
+   SEARCH MATCH HIGHLIGHTING
+========================================= */
+
+/* Native PDF.js text matches */
+.pdf-text-layer .search-hit {
+    background: rgba(255, 205, 45, 0.55) !important;
+    color: inherit;
+    border-radius: 2px;
+}
+
+/* OCR word matches */
+.ocr-text-layer .ocr-word.search-hit {
+    background: rgba(255, 205, 45, 0.55) !important;
+    color: transparent !important;
+    border-radius: 2px;
+}
+
+/* Currently selected search result */
+.pdf-text-layer .search-hit-active,
+.ocr-text-layer .ocr-word.search-hit-active {
+    background: rgba(255, 125, 35, 0.75) !important;
+}
+
+
+.document-search-result.search-result-active {
+    border-color: #ff9b35;
+    background: #383024;
+}

@@ -289,6 +289,33 @@
               </div>
             </div>
 
+
+        <!-- DOCUMENT SEARCH: searches native PDF text and saved OCR text -->
+        <section class="document-search-panel" id="documentSearchPanel" aria-label="Document search">
+          <form class="document-search-form" id="documentSearchForm">
+            <input
+              type="search"
+              id="documentSearchInput"
+              placeholder="Search text across this document..."
+              aria-label="Search document"
+              autocomplete="off"
+            />
+            <button type="submit" id="documentSearchButton">Search</button>
+            <button type="button" id="documentSearchClear">Clear</button>
+          </form>
+
+          <p class="document-search-status" id="documentSearchStatus" role="status">
+            Search native PDF text and saved OCR text.
+          </p>
+
+          <div
+            class="document-search-results"
+            id="documentSearchResults"
+            aria-live="polite"
+          ></div>
+        </section>
+
+
             <!-- OCR TOOLS: independent from native PDF text selection -->
             <section class="ocr-panel" id="ocrPanel" aria-label="OCR tools" hidden>
               <div class="ocr-panel-heading">
