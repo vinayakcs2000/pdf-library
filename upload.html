@@ -1,0 +1,101 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Upload PDFs | PDF Library</title>
+
+    <link rel="stylesheet" href="assets/css/upload.css">
+</head>
+<body>
+
+    <main class="upload-container">
+
+        <header class="page-header">
+            <div>
+                <p class="eyebrow">PDF LIBRARY</p>
+                <h1>My Uploaded PDFs</h1>
+                <p class="subtitle">
+                    Upload and read your own PDF documents.
+                    Your files stay in this browser.
+                </p>
+            </div>
+
+            <a href="index.html" class="back-link">
+                ← Back to Library
+            </a>
+        </header>
+
+        <section class="upload-section">
+
+            <div class="section-heading">
+                <h2>Upload documents</h2>
+                <p>Select PDF files or drag them into the area below.</p>
+            </div>
+
+            <div class="drop-zone" id="dropZone">
+                <div class="upload-icon">↑</div>
+
+                <h3>Drag and drop PDF files here</h3>
+
+                <p>or</p>
+
+                <button type="button" id="browseButton" class="primary-button">
+                    Browse files
+                </button>
+
+                <input
+                    type="file"
+                    id="fileInput"
+                    accept=".pdf,application/pdf"
+                    multiple
+                    hidden
+                >
+
+                <p class="file-hint">PDF files only</p>
+            </div>
+
+            <div
+                id="uploadStatus"
+                class="status-message"
+                role="status"
+                aria-live="polite"
+            ></div>
+
+        </section>
+
+        <section class="files-section">
+
+            <div class="files-heading">
+                <div>
+                    <h2>Your documents</h2>
+                    <p id="fileCount">0 uploaded documents</p>
+                </div>
+            </div>
+
+            <div id="emptyState" class="empty-state">
+                <div class="empty-icon">📄</div>
+                <h3>No uploaded PDFs yet</h3>
+                <p>Your uploaded documents will appear here.</p>
+            </div>
+
+            <div id="uploadList" class="upload-list"></div>
+
+        </section>
+
+        <footer class="page-footer">
+            <p>
+                Uploaded PDFs are stored locally in this browser using
+                IndexedDB. They are not uploaded to a server.
+            </p>
+        </footer>
+
+    </main>
+
+    <script src="assets/js/uploaded-pdf-db.js"></script>
+    <script src="assets/js/upload.js"></script>
+
+</body>
+</html>
