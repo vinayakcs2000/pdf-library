@@ -111,6 +111,16 @@
         "download": true
     },
     {
+        "id": "theme-custom-zip",
+        "title": "Theme Customization Resources",
+        "description": "Resources for customizing WordPress themes.",
+        "category": "WordPress",
+        "type": "zip",
+        "file": "documents/archives/theme-custom.zip",
+        "preview": false,
+        "download": true
+    },
+    {
         "id": "one-westferry-design",
         "title": "One Westferry Design",
         "description": "Design documents for the One Westferry project.",
