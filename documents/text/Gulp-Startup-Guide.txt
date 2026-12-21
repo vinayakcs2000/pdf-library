@@ -6,9 +6,10 @@ First Time Setup -
 	Run below command
 	> npm config set prefix ~/.npm-packages
 	> export PATH=$PATH:~/.npm-packages/bin
-	> npm install gulp
+	> npm install -g gulp
 	> npm install
 	> gulp -v
+	> npm link gulp
 
 	check if version showing 
 
@@ -17,3 +18,20 @@ First Time Setup -
 	> gulp build
 
 	Check errors and fix as per required.
+
+
+
+Regular Usage 
+
+Login to putty 
+Go to theme directory
+
+> export PATH=$PATH:~/.npm-packages/bin
+
+Run on file change
+> gulp dev
+
+OR
+
+Run manually
+> gulp build
